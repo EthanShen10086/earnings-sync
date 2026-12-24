@@ -7,6 +7,9 @@ metadata:
     app: earnings-sync
 data:
   STORAGE_MODE: sheets-only
+  AUTH_MODE: oidc
+  # AUTH_OIDC_ISSUER / AUTH_OIDC_AUDIENCE / AUTH_OIDC_JWKS_URL must be set for the process to start.
+  # Do not set AUTH_ALLOW_INSECURE_DEV in cluster workloads.
   INFRA_STRICT: "false"
   RATE_LIMIT_RPS: "0"
   FEATURE_AUDIT: "0"

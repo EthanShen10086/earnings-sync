@@ -22,7 +22,7 @@ xcodebuild \
 打开 Xcode：`open apps/mobile-ios/EarningsSync.xcodeproj`，运行前确保 API 在 `:8090`：
 
 ```bash
-AUTH_MODE=bypass STORAGE_MODE=dual \
+AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass STORAGE_MODE=dual \
   DATABASE_URL=postgres://earnings:earnings@127.0.0.1:5432/earnings?sslmode=disable \
   go run ./cmd/server -conf trpc_go.yaml
 ```

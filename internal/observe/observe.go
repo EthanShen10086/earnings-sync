@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -38,7 +37,7 @@ func New() *Obs {
 	o := &Obs{
 		Registry: reg,
 		Tracer:   otel.Tracer("earnings-sync"),
-		Logger:   slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+		Logger:   newLogger(),
 		JobDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "earnings_job_duration_seconds",
 			Help:    "End-to-end ingest job duration.",

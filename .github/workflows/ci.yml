@@ -5,6 +5,9 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   fmt:
     name: fmt
@@ -16,6 +19,55 @@ jobs:
           go-version-file: go.mod
       - name: gofmt
         run: make fmt-check
+
+  vet:
+    name: vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go vet
+        run: go vet ./...
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks detect --source . --config .gitleaks.toml --verbose --redact
 
   test:
     name: test
@@ -35,8 +87,6 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
-      # Available for postgres package tests; do not set STORAGE_MODE globally
-      # (orchestrator unit tests stay Memory-only unless opted in).
       DATABASE_URL: postgres://earnings:earnings@127.0.0.1:5432/earnings?sslmode=disable
       MIGRATIONS_DIR: migrations
     steps:
@@ -45,4 +95,4 @@ jobs:
         with:
           go-version-file: go.mod
       - name: test
-        run: make test
+        run: go test -race ./...

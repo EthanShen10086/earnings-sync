@@ -4,7 +4,7 @@
 
 ```bash
 # 终端 1：API
-AUTH_MODE=bypass STORAGE_MODE=dual \
+AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass STORAGE_MODE=dual \
   DATABASE_URL=postgres://earnings:earnings@127.0.0.1:5432/earnings?sslmode=disable \
   go run ./cmd/server -conf trpc_go.yaml
 

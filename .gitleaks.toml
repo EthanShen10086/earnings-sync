@@ -1,0 +1,17 @@
+title = "earnings-sync"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Ignore fixtures, docs placeholders, and generated local data"
+paths = [
+  '''testdata/.*''',
+  '''docs/.*''',
+  '''.*\.example$''',
+  '''data/.*''',
+]
+regexes = [
+  '''earnings:earnings@''',
+  '''AUTH_BEARER_TOKEN=$''',
+]

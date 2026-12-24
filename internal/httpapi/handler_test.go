@@ -30,7 +30,7 @@ func TestListFacts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	api := API{Obs: observe.New(), Facts: mem, Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "t", DevRoles: []string{"reader"}}}
+	api := API{Obs: observe.New(), Facts: mem, Auth: auth.Config{Mode: auth.ModeBypass, AllowInsecureDev: true, DevSubject: "t", DevRoles: []string{"reader"}}}
 	req := httptest.NewRequest(http.MethodGet, "/v1/facts?ticker=AAPL", nil)
 	rec := httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
@@ -55,7 +55,7 @@ func TestListFacts(t *testing.T) {
 func TestMetaAndAuthMe(t *testing.T) {
 	api := API{
 		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "dev", DevEmail: "d@local", DevRoles: []string{"admin"}, DevTenant: "local"},
+		Auth: auth.Config{Mode: auth.ModeBypass, AllowInsecureDev: true, DevSubject: "dev", DevEmail: "d@local", DevRoles: []string{"admin"}, DevTenant: "local"},
 	}
 	h := api.Handler()
 	metaReq := httptest.NewRequest(http.MethodGet, "/v1/meta", nil)
@@ -93,7 +93,7 @@ func TestIngestAndGetJob(t *testing.T) {
 	}
 	api := API{
 		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "t", DevRoles: []string{"admin"}},
+		Auth: auth.Config{Mode: auth.ModeBypass, AllowInsecureDev: true, DevSubject: "t", DevRoles: []string{"admin"}},
 		Pipe: &pipeline.Pipeline{
 			Companies: reg,
 			Jobs:      store,

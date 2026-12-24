@@ -13,6 +13,7 @@ import (
 	"github.com/EthanShen10086/earnings-sync/internal/model"
 	"github.com/EthanShen10086/earnings-sync/internal/observe"
 	"github.com/EthanShen10086/earnings-sync/internal/pipeline"
+	"github.com/EthanShen10086/earnings-sync/internal/redact"
 	"github.com/EthanShen10086/earnings-sync/internal/sheet"
 )
 
@@ -46,7 +47,9 @@ func (a API) Handler() http.Handler {
 	a.EnsureCommercial()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
-	mux.Handle("GET /metrics", a.Obs.MetricsHandler())
+	mux.HandleFunc("GET /livez", a.livez)
+	mux.HandleFunc("GET /readyz", a.readyz)
+	mux.HandleFunc("GET /metrics", a.metrics)
 	mux.HandleFunc("GET /v1/meta", a.meta)
 	mux.HandleFunc("GET /v1/auth/me", a.authMe)
 	mux.HandleFunc("GET /v1/auth/providers", a.authProviders)
@@ -76,7 +79,19 @@ func (a API) Handler() http.Handler {
 	if a.Infra != nil && a.Infra.Gateway != nil {
 		h = a.Infra.Gateway.Handler(h)
 	}
-	return h
+	return recoverHTTP(h)
+}
+
+func (a API) livez(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
+func (a API) readyz(w http.ResponseWriter, _ *http.Request) {
+	if a.Obs == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready", "reason": "observe not initialized"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
 }
 
 func (a API) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -86,6 +101,25 @@ func (a API) healthz(w http.ResponseWriter, _ *http.Request) {
 		body["infra_degraded"] = a.Infra.Degraded()
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+func (a API) metrics(w http.ResponseWriter, r *http.Request) {
+	if a.Obs == nil {
+		writeErr(w, http.StatusServiceUnavailable, errStringError("metrics unavailable"))
+		return
+	}
+	a.Obs.MetricsHandler().ServeHTTP(w, r)
+}
+
+func recoverHTTP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (a API) authConfig() auth.Config {
@@ -112,6 +146,8 @@ func (a API) meta(w http.ResponseWriter, r *http.Request) {
 		},
 		"endpoints": []map[string]string{
 			{"method": "GET", "path": "/healthz", "auth": "public"},
+			{"method": "GET", "path": "/livez", "auth": "public"},
+			{"method": "GET", "path": "/readyz", "auth": "public"},
 			{"method": "GET", "path": "/metrics", "auth": "public"},
 			{"method": "GET", "path": "/v1/meta", "auth": "public"},
 			{"method": "GET", "path": "/v1/auth/providers", "auth": "public"},
@@ -133,7 +169,8 @@ func (a API) meta(w http.ResponseWriter, r *http.Request) {
 			"ingest_write":    true,
 			"auth_bypass":     cfg.Mode == auth.ModeBypass,
 			"auth_bearer":     cfg.Mode == auth.ModeBearer,
-			"auth_oidc_stub":  cfg.Mode == auth.ModeOIDC,
+			"auth_oidc":       cfg.Mode == auth.ModeOIDC,
+			"auth_oidc_stub":  cfg.Mode == auth.ModeOIDC && cfg.AllowUnsignedOIDC && cfg.AllowInsecureDev,
 			"ops_alerts_stub": true,
 			"otel_optional":   true,
 			"search":          a.featActive("search"),
@@ -390,12 +427,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, map[string]string{"error": redact.Error(err)})
 }
 
 func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
+	return redact.Error(err)
 }

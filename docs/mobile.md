@@ -1,6 +1,6 @@
 # 多端原生骨架可构建说明
 
-客户端统一读 HTTP 契约（`AUTH_MODE=bypass` 可无密钥演示）：
+客户端统一读 HTTP 契约（本地演示需 `AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass`）：
 
 - `GET /v1/meta` → `storage.{want_mode,mode,sheets_kind,pg_kind}`
 - `GET /v1/facts?ticker=`

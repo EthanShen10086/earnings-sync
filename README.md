@@ -17,7 +17,8 @@ go run ./cmd/doctor
 ## 导入一次
 
 ```bash
-go run ./cmd/server -conf trpc_go.yaml
+# 本地演示需显式打开不安全开发模式；生产必须 AUTH_MODE=bearer|oidc
+AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass go run ./cmd/server -conf trpc_go.yaml
 curl -F ticker=AAPL -F file=@testdata/aapl_2026q4.csv http://127.0.0.1:8090/v1/ingest
 ```
 
@@ -82,9 +83,9 @@ make k8s-validate   # 校验 deploy/k8s（无真实集群也可）
 
 无 Google / LLM / 飞书密钥时仍可跑最小链路；`STORAGE_MODE=dual` 且无 PG 时软降级为 Memory。高级能力由 `FEATURE_*` 开关：关 → noop；开且无远程依赖 → **可运行** Memory/文件 stub（缓存命中、审计写入、搜索索引、MQ 投递等），不是空壳。占位凭证全流程见 [docs/stub-credentials.md](docs/stub-credentials.md)。
 
-## 鉴权占位（无密钥）
+## 鉴权
 
-默认 `AUTH_MODE=bypass`：每个受保护请求注入本地 Principal。公开 `GET /v1/meta`、`GET /v1/auth/providers`；受保护 `GET /v1/auth/me`、`GET /v1/facts`、`GET /v1/ops/alerts` 等。`bearer` / `oidc` 仅占位形状，见契约文档。
+默认 fail-closed：未设置 `AUTH_MODE` 时进程拒绝启动。`AUTH_MODE=bypass` 与未签名 JWT 仅在 `AUTH_ALLOW_INSECURE_DEV=1` 的本地开发模式可用。生产使用 `bearer` 或 `oidc`（JWKS 验签 RS256/ES256，并校验 iss/aud/exp）。公开探测：`GET /livez`、`GET /readyz`、`GET /healthz`、`GET /metrics`、`GET /v1/meta`、`GET /v1/auth/providers`。本地监听默认 `127.0.0.1:8090`（`trpc_go.yaml`）；容器镜像使用 `trpc_go.container.yaml` 绑定 `0.0.0.0`。详见 [docs/api-contract.md](docs/api-contract.md)。
 
 ## AI 编排引擎
 
@@ -118,6 +119,6 @@ curl -H 'content-type: application/json' -d '{"job_id":"<id>","instruction":"画
 
 公司在 `configs/companies.yaml`。Apple 用现有表格。Alphabet、Tesla 走 SEC，要先建表并填 spreadsheet id。拼多多（PDD）是境外发行人，走 6-K 业绩公告 / 20-F，分部是在线营销与交易服务；建表后同样按季追加。SpaceX 没有公开 10-Q，只能手动传文件。Cursor 里让模型操作同一套工具时，启用 `.cursor/mcp.json` 的 `earnings-sync`，说明在 `skills/earnings-agent/SKILL.md`。
 
-HTTP 在 `:8090`（含 `GET /v1/facts?ticker=AAPL`）。pprof 在 `127.0.0.1:8091/debug/pprof/`。指标在 `/metrics`。要看 trace：`docker compose -f deploy/docker-compose.yml --profile observe up -d`，再把 `OTEL_EXPORTER_OTLP_ENDPOINT` 设为 `http://localhost:4318`。
+HTTP 默认在 `127.0.0.1:8090`（含 `GET /v1/facts?ticker=AAPL`）。pprof 在 `127.0.0.1:8091/debug/pprof/`。指标在 `/metrics`。存活 `/livez`，就绪 `/readyz`。要看 trace：`docker compose -f deploy/docker-compose.yml --profile observe up -d`，再把 `OTEL_EXPORTER_OTLP_ENDPOINT` 设为 `http://localhost:4318`。
 
 这次实际卡住的问题记在 [docs/questions-and-ux.md](docs/questions-and-ux.md)。

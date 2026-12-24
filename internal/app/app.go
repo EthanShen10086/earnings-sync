@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 	"trpc.group/trpc-go/trpc-go"
 	"trpc.group/trpc-go/trpc-go/filter"
 	thttp "trpc.group/trpc-go/trpc-go/http"
+	trpclog "trpc.group/trpc-go/trpc-go/log"
+	"trpc.group/trpc-go/trpc-go/server"
 
 	"github.com/EthanShen10086/earnings-sync/internal/agent"
 	"github.com/EthanShen10086/earnings-sync/internal/auth"
@@ -22,6 +25,7 @@ import (
 	"github.com/EthanShen10086/earnings-sync/internal/notify"
 	"github.com/EthanShen10086/earnings-sync/internal/observe"
 	"github.com/EthanShen10086/earnings-sync/internal/pipeline"
+	appruntime "github.com/EthanShen10086/earnings-sync/internal/runtime"
 	"github.com/EthanShen10086/earnings-sync/internal/sheet"
 )
 
@@ -54,7 +58,14 @@ func otelClientFilter(ctx context.Context, req, rsp interface{}, next filter.Cli
 // Run starts the tRPC-Go HTTP service.
 func Run() error {
 	settings := config.LoadSettings()
-	ctx := context.Background()
+	authCfg := auth.LoadConfig()
+	if err := authCfg.ValidateStartup(); err != nil {
+		return err
+	}
+
+	ctx, stop := appruntime.NotifyContext(context.Background())
+	defer stop()
+
 	feat := features.Resolve(features.FromEnv())
 	otelEndpoint := settings.OTLPEndpoint
 	if !feat.UseOTel() {
@@ -64,7 +75,7 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	defer shutdown(context.Background())
+	defer func() { _ = shutdown(context.Background()) }()
 
 	pipe, obs, storeBuild, cleanup, err := BuildWithFeatures(settings, feat)
 	if err != nil {
@@ -72,16 +83,13 @@ func Run() error {
 	}
 	defer func() { _ = cleanup() }()
 
-	// Optional data-plane (Redis/MQ/objects/audit/search/gateway). Missing
-	// backends degrade; never blocks sheets/pg minimum path unless INFRA_STRICT.
 	stack, err := infra.Open(ctx, settings)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stack.Close() }()
 
-	authCfg := auth.LoadConfig()
-	s := trpc.NewServer()
+	s := newTRPCServer()
 	api := httpapi.API{
 		Pipe:   pipe,
 		Obs:    obs,
@@ -99,26 +107,65 @@ func Run() error {
 			Notes:      storeBuild.Notes,
 		},
 	}
-	thttp.RegisterNoProtocolServiceMux(s.Service("trpc.earnings.sync.HTTP"), api.Handler())
+	svc := s.Service("trpc.earnings.sync.HTTP")
+	if svc == nil {
+		return fmt.Errorf("trpc service trpc.earnings.sync.HTTP missing; check %s", trpc.ServerConfigPath)
+	}
+	thttp.RegisterNoProtocolServiceMux(svc, api.Handler())
+
+	workers := appruntime.NewGroup(ctx)
+	workers.Go("startup-sync", func(ctx context.Context) {
+		syncOnStart(ctx, pipe, obs)
+	})
+	s.RegisterOnShutdown(func() {
+		stop()
+		if err := workers.Shutdown(20 * time.Second); err != nil {
+			obs.Logger.Error("graceful shutdown", "err", err.Error())
+		}
+	})
+
+	listen := listenAddr()
 	obs.Logger.Info("earnings-sync listening",
-		"http", ":8090",
-		"admin", ":8091",
+		"http", listen,
+		"admin", "127.0.0.1:8091",
+		"config", trpc.ServerConfigPath,
 		"storage_mode", settings.StorageMode,
 		"infra", stack.Summary(),
 		"auth_mode", authCfg.Mode,
 	)
+	trpclog.Infof("earnings-sync listening http=%s auth_mode=%s config=%s", listen, authCfg.Mode, trpc.ServerConfigPath)
 	for _, st := range feat.Report {
 		obs.Logger.Info("feature", "name", st.Name, "want", string(st.Want), "state", string(st.State), "detail", st.Detail)
 	}
-	go syncOnStart(pipe, obs)
 	return s.Serve()
 }
 
-// syncOnStart lets the process itself pull filings. Companies without a spreadsheet are skipped so a missing sheet does not spend a model call.
-func syncOnStart(pipe *pipeline.Pipeline, obs *observe.Obs) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+func newTRPCServer() *server.Server {
+	// trpc.NewServer loads -conf / ./trpc_go.yaml, matching standard tRPC-Go init.
+	return trpc.NewServer()
+}
+
+func listenAddr() string {
+	cfg := trpc.GlobalConfig()
+	if cfg == nil {
+		return "unknown"
+	}
+	for _, svc := range cfg.Server.Service {
+		if svc.Name == "trpc.earnings.sync.HTTP" {
+			return fmt.Sprintf("%s:%d", svc.IP, svc.Port)
+		}
+	}
+	return "unknown"
+}
+
+func syncOnStart(ctx context.Context, pipe *pipeline.Pipeline, obs *observe.Obs) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	for _, company := range pipe.Companies.List() {
+		if ctx.Err() != nil {
+			obs.Logger.Info("startup sync cancelled")
+			return
+		}
 		if company.SpreadsheetID == "" {
 			obs.Logger.Info("startup sync skipped, no spreadsheet", "ticker", company.Ticker)
 			continue
@@ -174,8 +221,6 @@ func BuildWithFeatures(settings config.Settings, feat features.Bundle) (*pipelin
 	for _, note := range built.Notes {
 		obs.Logger.Info("storage degrade", "note", note, "mode", string(built.Mode), "sheets", built.SheetsKind, "pg", built.PGKind)
 	}
-	// Jobs follow DATABASE_URL when set (cross-process idempotency); else jobs.json.
-	// If PG was requested for facts but unavailable, still try jobs file fallback.
 	dbURL := settings.DatabaseURL
 	if built.PGKind != "postgres" {
 		dbURL = ""

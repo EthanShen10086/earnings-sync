@@ -9,7 +9,7 @@ cp .env.example .env
 # 不填 DEEPSEEK / FEISHU / GOOGLE / DATABASE_URL
 make test
 # 或
-make run   # HTTP :8090
+AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass make run   # HTTP 127.0.0.1:8090
 # 另开终端
 cd apps/web && python3 -m http.server 5173 --bind 127.0.0.1
 ```
@@ -18,7 +18,7 @@ cd apps/web && python3 -m http.server 5173 --bind 127.0.0.1
 
 1. `POST /v1/ingest` 上传 `testdata/aapl_2026q4.csv`（`dry_run=true` 亦可）→ job 成功。
 2. `STORAGE_MODE=sheets-only` 且无 Google 凭证 → Sheets 侧为 **Memory**，写入可 `GET /v1/facts?ticker=AAPL` 读回。
-3. `AUTH_MODE=bypass`（默认）→ `GET /v1/auth/me` 返回合成 principal。
+3. 本地 `AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass` → `GET /v1/auth/me` 返回合成 principal。未打开开发开关时进程拒绝以 bypass 启动。
 
 ## 高级能力全开（仍无真实密钥）
 
@@ -50,12 +50,12 @@ RATE_LIMIT_RPS=50
 RATE_LIMIT_BURST=20
 ```
 
-OIDC stub token（JWT 形，不验签，只校验 claims）：
+生产 OIDC 必须提供可验签 JWT（JWKS RS256/ES256）。本地才可用未签名 stub：
 
 ```text
-# 用任意脚本或测试里的 auth.MintStubOIDCToken 生成
+# 仅 AUTH_ALLOW_INSECURE_DEV=1 AUTH_OIDC_ALLOW_UNSIGNED=1
+# 用测试里的 auth.MintStubOIDCToken 生成
 Authorization: Bearer <header.payload.sig>
-# payload 至少含 sub；若设置了 AUTH_OIDC_ISSUER / AUDIENCE 则 iss/aud 必须匹配
 ```
 
 验收（`GET /v1/platform/status` 可见 active=true）：

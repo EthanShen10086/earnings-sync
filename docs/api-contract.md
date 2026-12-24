@@ -2,17 +2,18 @@
 
 契约版本：`2026-11-22.1`（响应头 `X-API-Version`，以及 `GET /v1/meta`）。商用控制面见 [commercial-ops.md](commercial-ops.md)。
 
-服务入口仍是仓库根目录 `cmd/server`（monorepo 边界说明见 `apps/api` / [`docs/monorepo.md`](./monorepo.md)）。无真实 Google/LLM/IdP 密钥时可演示：`AUTH_MODE=bypass` + Memory/PG 读回。
+服务入口仍是仓库根目录 `cmd/server`（monorepo 边界说明见 `apps/api` / [`docs/monorepo.md`](./monorepo.md)）。无真实 Google/LLM 密钥时可演示；鉴权默认 fail-closed，本地 bypass 需显式 `AUTH_ALLOW_INSECURE_DEV=1`。
 
 ## 鉴权（IAM / SSO）
 
 | `AUTH_MODE` | 行为 |
 | --- | --- |
-| `bypass`（默认） | 每个受保护请求注入本地 `Principal`（`AUTH_DEV_*`） |
+| （未设置，默认） | 进程拒绝启动 |
+| `bypass` | 仅当 `AUTH_ALLOW_INSECURE_DEV=1`：每个受保护请求注入本地 `Principal`（`AUTH_DEV_*`） |
 | `bearer` | 需要 `Authorization: Bearer <AUTH_BEARER_TOKEN>` |
-| `oidc` | JWT 形 stub：校验 `sub`/`iss`/`aud`（不验签）；无真实 JWKS 也可跑通，见 [stub-credentials.md](stub-credentials.md) |
+| `oidc` | Bearer JWT 经 JWKS 验签（RS256/ES256），并校验 `iss`/`aud`/`exp`/`sub`。未签名 token 仅在 `AUTH_ALLOW_INSECURE_DEV=1` 且 `AUTH_OIDC_ALLOW_UNSIGNED=1` 时接受 |
 
-公开路径（不鉴权）：`/healthz`、`/metrics`、`/v1/meta`、`/v1/auth/providers`、所有 `OPTIONS`。
+公开路径（不鉴权）：`/healthz`、`/livez`、`/readyz`、`/metrics`、`/v1/meta`、`/v1/auth/providers`、所有 `OPTIONS`。
 
 相关端点：
 
@@ -76,6 +77,8 @@
 
 - `GET /v1/ops/alerts` — 进程内 stub 告警板（非生产 pager）
 - `GET /metrics` — Prometheus
+- `GET /livez` — 进程存活
+- `GET /readyz` — 就绪（observe 已初始化）
 - OTLP：`OTEL_EXPORTER_OTLP_ENDPOINT` 可空（noop）；接线见 `docs/observability.md`
 
 ### 错误
@@ -85,17 +88,22 @@
 ## 环境变量（鉴权）
 
 ```bash
-AUTH_MODE=bypass          # bypass | bearer | oidc
+AUTH_MODE=                 # 必填：bearer | oidc；本地 bypass 另需 AUTH_ALLOW_INSECURE_DEV=1
+AUTH_ALLOW_INSECURE_DEV=   # 仅本地开发
 AUTH_DEV_SUBJECT=dev-user
 AUTH_DEV_EMAIL=dev@localhost
 AUTH_DEV_NAME=Dev Bypass
 AUTH_DEV_ROLES=admin,reader
 AUTH_DEV_TENANT=local
 AUTH_BEARER_TOKEN=        # bearer 模式必填
-AUTH_OIDC_ISSUER=         # oidc stub：claims.iss 须匹配（可空则不校验）
+AUTH_OIDC_ISSUER=         # oidc 必填
 AUTH_OIDC_CLIENT_ID=
-AUTH_OIDC_AUDIENCE=       # claims.aud 须匹配（可空则不校验）
+AUTH_OIDC_AUDIENCE=       # oidc 必填
+AUTH_OIDC_JWKS_URL=       # 可空：从 issuer/.well-known/openid-configuration 发现
+AUTH_OIDC_ALLOW_UNSIGNED= # 仅本地，且需 AUTH_ALLOW_INSECURE_DEV=1
 ```
+
+监听地址：本地 `trpc_go.yaml` 绑定 `127.0.0.1:8090`；容器使用 `trpc_go.container.yaml` 绑定 `0.0.0.0:8090`，由 Service/Ingress 暴露。
 
 ## 前端与多端
 
@@ -103,4 +111,4 @@ AUTH_OIDC_AUDIENCE=       # claims.aud 须匹配（可空则不校验）
 - `apps/mobile-ios` → `packages/swift-api-client`
 - `apps/mobile-android` → 应用内 OkHttp 客户端（同 JSON 形状）
 
-默认 bypass，无需填 Bearer。构建说明：[mobile.md](./mobile.md)。
+本地演示需 `AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass`。构建说明：[mobile.md](./mobile.md)。

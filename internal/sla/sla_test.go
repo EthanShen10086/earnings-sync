@@ -27,8 +27,10 @@ func TestBackupDrillHooks(t *testing.T) {
 		t.Fatalf("hooks=%v", d.Hooks)
 	}
 
-	d2, _ := b.ScheduleDrill(sla.Drill{ID: "drill-2", Kind: "backup", TargetRTO: time.Minute})
-	d2, err = b.RunDrill("drill-2", 5*time.Minute)
+	if _, err := b.ScheduleDrill(sla.Drill{ID: "drill-2", Kind: "backup", TargetRTO: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := b.RunDrill("drill-2", 5*time.Minute)
 	if err != nil || d2.Phase != sla.DrillFailed {
 		t.Fatalf("want RTO fail: %+v err=%v", d2, err)
 	}

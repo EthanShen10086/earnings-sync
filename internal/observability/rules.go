@@ -48,10 +48,6 @@ func LoadAlertRules(path string) ([]AlertRule, error) {
 			cur.For = strings.TrimSpace(strings.TrimPrefix(trim, "for:"))
 			continue
 		}
-		// Next rule group item that is not alert ends current.
-		if strings.HasPrefix(trim, "- alert:") {
-			continue
-		}
 	}
 	if cur != nil {
 		out = append(out, *cur)

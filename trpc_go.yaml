@@ -5,7 +5,10 @@ global:
 server:
   app: earnings
   server: sync
+  close_wait_time: 1000
+  max_close_wait_time: 10000
   filter:
+    - earnings-recovery
     - opentelemetry
   admin:
     ip: 127.0.0.1
@@ -14,7 +17,8 @@ server:
     write_timeout: 60000
   service:
     - name: trpc.earnings.sync.HTTP
-      ip: 0.0.0.0
+      # Local default binds loopback only. Containers/k8s use trpc_go.container.yaml (0.0.0.0).
+      ip: 127.0.0.1
       port: 8090
       network: tcp
       protocol: http_no_protocol
@@ -24,3 +28,10 @@ client:
   timeout: 60000
   filter:
     - opentelemetry
+
+plugins:
+  log:
+    default:
+      - writer: console
+        level: info
+        formatter: json

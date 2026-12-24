@@ -355,7 +355,7 @@ func LoadSettings() Settings {
 		LogShipperPath:    env("LOG_SHIPPER_PATH", "data/logs/app.jsonl"),
 		ElasticsearchURL:  firstNonEmpty(os.Getenv("ELASTICSEARCH_URL"), os.Getenv("ES_URL")),
 		AlertRulesPath:    env("ALERT_RULES_PATH", "deploy/alert-rules.yml"),
-		AuthMode:          env("AUTH_MODE", "bypass"),
+		AuthMode:          env("AUTH_MODE", ""),
 		AuthBearerToken:   os.Getenv("AUTH_BEARER_TOKEN"),
 	}
 }
