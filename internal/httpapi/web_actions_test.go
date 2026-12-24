@@ -36,7 +36,7 @@ func webTestAPI(t *testing.T) (API, *sheet.Memory) {
 		Pipe:  pipe,
 		Obs:   observe.New(),
 		Facts: mem,
-		Auth:  auth.Config{Mode: auth.ModeBypass, DevSubject: "web", DevRoles: []string{"admin"}},
+		Auth:  auth.Config{Mode: auth.ModeBypass, DevMode: true, DevSubject: "web", DevRoles: []string{"admin"}},
 	}, mem
 }
 
