@@ -63,6 +63,11 @@ func (a API) Handler() http.Handler {
 	mux.HandleFunc("OPTIONS /v1/audit", optionsOK)
 	mux.HandleFunc("POST /v1/ingest", a.ingest)
 	mux.HandleFunc("POST /v1/watch", a.watch)
+	// Browser apps/web is served from another origin (make web → :5173); JSON
+	// bodies and Authorization headers trigger a CORS preflight.
+	mux.HandleFunc("OPTIONS /v1/ingest", optionsOK)
+	mux.HandleFunc("OPTIONS /v1/watch", optionsOK)
+	mux.HandleFunc("OPTIONS /v1/jobs/{id}", optionsOK)
 	mux.HandleFunc("POST /v1/charts/recommend", a.recommend)
 	mux.HandleFunc("POST /v1/charts/apply", a.apply)
 	mux.HandleFunc("GET /v1/jobs/{id}", a.getJob)

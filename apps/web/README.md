@@ -14,3 +14,5 @@ make web
 ```
 
 契约：[docs/api-contract.md](../../docs/api-contract.md)。并存验收：[docs/coexistence-acceptance.md](../../docs/coexistence-acceptance.md)。
+
+网页端现在支持上传文件与手动同步，完整步骤（含 Google 表格 / 服务账号 / 用户 OAuth 配置）见 [docs/web-ui.md](../../docs/web-ui.md)。
