@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -12,7 +13,6 @@ import (
 	"trpc.group/trpc-go/trpc-go/filter"
 	thttp "trpc.group/trpc-go/trpc-go/http"
 	trpclog "trpc.group/trpc-go/trpc-go/log"
-	"trpc.group/trpc-go/trpc-go/server"
 
 	"github.com/EthanShen10086/earnings-sync/internal/agent"
 	"github.com/EthanShen10086/earnings-sync/internal/auth"
@@ -22,10 +22,12 @@ import (
 	"github.com/EthanShen10086/earnings-sync/internal/httpapi"
 	"github.com/EthanShen10086/earnings-sync/internal/infra"
 	"github.com/EthanShen10086/earnings-sync/internal/job"
+	"github.com/EthanShen10086/earnings-sync/internal/lifecycle"
 	"github.com/EthanShen10086/earnings-sync/internal/notify"
 	"github.com/EthanShen10086/earnings-sync/internal/observe"
 	"github.com/EthanShen10086/earnings-sync/internal/pipeline"
-	appruntime "github.com/EthanShen10086/earnings-sync/internal/runtime"
+	"github.com/EthanShen10086/earnings-sync/internal/redact"
+	"github.com/EthanShen10086/earnings-sync/internal/safego"
 	"github.com/EthanShen10086/earnings-sync/internal/sheet"
 )
 
@@ -39,7 +41,7 @@ func otelServerFilter(ctx context.Context, req interface{}, next filter.ServerHa
 	rsp, err := next(ctx, req)
 	if err != nil {
 		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
+		span.SetStatus(codes.Error, redact.String(err.Error()))
 	}
 	return rsp, err
 }
@@ -50,32 +52,32 @@ func otelClientFilter(ctx context.Context, req, rsp interface{}, next filter.Cli
 	err := next(ctx, req, rsp)
 	if err != nil {
 		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
+		span.SetStatus(codes.Error, redact.String(err.Error()))
 	}
 	return err
 }
 
 // Run starts the tRPC-Go HTTP service.
+// trpc.NewServer loads trpc_go.yaml (override with -conf).
 func Run() error {
+	observe.InstallDefaultLogger()
 	settings := config.LoadSettings()
-	authCfg := auth.LoadConfig()
-	if err := authCfg.ValidateStartup(); err != nil {
-		return err
-	}
-
-	ctx, stop := appruntime.NotifyContext(context.Background())
-	defer stop()
-
+	ctx := context.Background()
 	feat := features.Resolve(features.FromEnv())
 	otelEndpoint := settings.OTLPEndpoint
 	if !feat.UseOTel() {
 		otelEndpoint = ""
 	}
-	shutdown, err := observe.SetupTracing(ctx, otelEndpoint)
+	shutdownTrace, err := observe.SetupTracing(ctx, otelEndpoint)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = shutdown(context.Background()) }()
+	defer func() { _ = shutdownTrace(context.Background()) }()
+
+	authCfg := auth.LoadConfig()
+	if err := authCfg.Prepare(ctx); err != nil {
+		return fmt.Errorf("auth fail-closed: %w", err)
+	}
 
 	pipe, obs, storeBuild, cleanup, err := BuildWithFeatures(settings, feat)
 	if err != nil {
@@ -88,8 +90,11 @@ func Run() error {
 		return err
 	}
 	defer func() { _ = stack.Close() }()
+	life := lifecycle.New(ctx, func(format string, args ...any) {
+		obs.Logger.Error(fmt.Sprintf(format, args...))
+	})
 
-	s := newTRPCServer()
+	s := trpc.NewServer()
 	api := httpapi.API{
 		Pipe:   pipe,
 		Obs:    obs,
@@ -98,6 +103,7 @@ func Run() error {
 		Alerts: observe.NewAlertBoard(),
 		Infra:  stack,
 		Feat:   feat,
+		Ready:  life.Ready,
 		Storage: httpapi.StorageInfo{
 			WantMode:   string(storeBuild.WantMode),
 			Mode:       string(storeBuild.Mode),
@@ -107,57 +113,65 @@ func Run() error {
 			Notes:      storeBuild.Notes,
 		},
 	}
-	svc := s.Service("trpc.earnings.sync.HTTP")
-	if svc == nil {
-		return fmt.Errorf("trpc service trpc.earnings.sync.HTTP missing; check %s", trpc.ServerConfigPath)
-	}
-	thttp.RegisterNoProtocolServiceMux(svc, api.Handler())
+	thttp.RegisterNoProtocolServiceMux(s.Service("trpc.earnings.sync.HTTP"), api.Handler())
 
-	workers := appruntime.NewGroup(ctx)
-	workers.Go("startup-sync", func(ctx context.Context) {
-		syncOnStart(ctx, pipe, obs)
-	})
-	s.RegisterOnShutdown(func() {
-		stop()
-		if err := workers.Shutdown(20 * time.Second); err != nil {
-			obs.Logger.Error("graceful shutdown", "err", err.Error())
-		}
-	})
-
-	listen := listenAddr()
+	listen := listenHint()
 	obs.Logger.Info("earnings-sync listening",
 		"http", listen,
 		"admin", "127.0.0.1:8091",
-		"config", trpc.ServerConfigPath,
 		"storage_mode", settings.StorageMode,
 		"infra", stack.Summary(),
 		"auth_mode", authCfg.Mode,
+		"app_env", envOr("APP_ENV", "production"),
 	)
-	trpclog.Infof("earnings-sync listening http=%s auth_mode=%s config=%s", listen, authCfg.Mode, trpc.ServerConfigPath)
+	trpclog.Infof("earnings-sync starting auth_mode=%s listen=%s", authCfg.Mode, listen)
 	for _, st := range feat.Report {
 		obs.Logger.Info("feature", "name", st.Name, "want", string(st.Want), "state", string(st.State), "detail", st.Detail)
 	}
-	return s.Serve()
-}
 
-func newTRPCServer() *server.Server {
-	// trpc.NewServer loads -conf / ./trpc_go.yaml, matching standard tRPC-Go init.
-	return trpc.NewServer()
-}
+	life.Go("startup-sync", func(workerCtx context.Context) {
+		syncOnStart(workerCtx, pipe, obs)
+	})
 
-func listenAddr() string {
-	cfg := trpc.GlobalConfig()
-	if cfg == nil {
-		return "unknown"
+	s.RegisterOnShutdown(func() {
+		obs.Logger.Info("shutdown signal received; draining workers")
+		shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := life.Shutdown(shutCtx); err != nil {
+			obs.Logger.Error("worker drain incomplete", "err", redact.String(err.Error()))
+		}
+	})
+
+	serveErr := s.Serve()
+	shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = life.Shutdown(shutCtx)
+	if serveErr != nil {
+		return fmt.Errorf("%s", redact.String(serveErr.Error()))
 	}
-	for _, svc := range cfg.Server.Service {
-		if svc.Name == "trpc.earnings.sync.HTTP" {
-			return fmt.Sprintf("%s:%d", svc.IP, svc.Port)
+	return nil
+}
+
+func listenHint() string {
+	cfg := trpc.GlobalConfig()
+	if cfg != nil {
+		for _, svc := range cfg.Server.Service {
+			if svc.Name == "trpc.earnings.sync.HTTP" {
+				return fmt.Sprintf("%s:%d", svc.IP, svc.Port)
+			}
 		}
 	}
-	return "unknown"
+	return "127.0.0.1:8090"
 }
 
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// syncOnStart lets the process itself pull filings. Companies without a spreadsheet are skipped so a missing sheet does not spend a model call.
 func syncOnStart(ctx context.Context, pipe *pipeline.Pipeline, obs *observe.Obs) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
@@ -172,7 +186,7 @@ func syncOnStart(ctx context.Context, pipe *pipeline.Pipeline, obs *observe.Obs)
 		}
 		obs.Logger.Info("startup sync", "ticker", company.Ticker)
 		if _, err := pipe.Watch(ctx, company.Ticker, false); err != nil {
-			obs.Logger.Error("startup sync failed", "ticker", company.Ticker, "err", err.Error())
+			obs.Logger.Error("startup sync failed", "ticker", company.Ticker, "err", redact.String(err.Error()))
 		}
 	}
 }
@@ -267,3 +281,6 @@ func BuildWithFeatures(settings config.Settings, feat features.Bundle) (*pipelin
 		Client:       http.DefaultClient,
 	}, obs, built, cleanup, nil
 }
+
+// Ensure recovery filter is linked when the app package is imported.
+var _ = safego.FilterName

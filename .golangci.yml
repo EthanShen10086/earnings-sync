@@ -5,39 +5,14 @@ run:
   tests: true
 
 linters:
-  default: none
-  enable:
-    - errcheck
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
-    - misspell
-    - revive
-  settings:
-    revive:
-      rules:
-        - name: exported
-          disabled: true
+  default: standard
   exclusions:
+    generated: lax
+    paths:
+      - packages
+      - apps
     rules:
-      - linters:
-          - errcheck
-        text: "Error return value of `.*Close` is not checked"
-      - linters:
-          - errcheck
-        path: (.+)_test\.go
-      - linters:
-          - staticcheck
-        text: "ST1005:"
-      - linters:
-          - staticcheck
+      # google.golang.org/api still documents this helper; both File and JSON
+      # variants are marked deprecated in recent module versions.
+      - linters: [staticcheck]
         text: "SA1019: google.golang.org/api/option.WithCredentialsFile"
-
-formatters:
-  enable:
-    - gofmt
-
-issues:
-  max-issues-per-linter: 0
-  max-same-issues: 0

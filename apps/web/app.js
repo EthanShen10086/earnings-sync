@@ -38,7 +38,7 @@ const I18N = {
   en: {
     title: "earnings-sync",
     subtitle:
-      "Read-only facts: sort / filter / CSV; local demo uses AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass. Sheets path coexists with PG/API UI (see docs/coexistence-acceptance.md).",
+      "Read-only facts: sort / filter / CSV; AUTH_MODE=bypass. Sheets path coexists with PG/API UI (see docs/coexistence-acceptance.md).",
     ticker: "Ticker",
     api: "API Base",
     filter: "Filter line item",

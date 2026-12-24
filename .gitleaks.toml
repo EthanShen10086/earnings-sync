@@ -4,14 +4,9 @@ title = "earnings-sync"
 useDefault = true
 
 [allowlist]
-description = "Ignore fixtures, docs placeholders, and generated local data"
+description = "Fixture and documentation placeholders"
 paths = [
   '''testdata/.*''',
   '''docs/.*''',
-  '''.*\.example$''',
-  '''data/.*''',
-]
-regexes = [
-  '''earnings:earnings@''',
-  '''AUTH_BEARER_TOKEN=$''',
+  '''\.env\.example''',
 ]

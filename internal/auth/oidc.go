@@ -6,7 +6,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,204 +18,31 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
-const (
-	oidcHTTPTimeout = 5 * time.Second
-	jwksCacheTTL    = 10 * time.Minute
-	oidcLeeway      = 60 * time.Second
-)
+const jwksCacheTTL = 5 * time.Minute
+
+// TokenVerifier validates a compact JWT and returns claims.
+type TokenVerifier interface {
+	Verify(ctx context.Context, token string) (oidcClaims, error)
+}
 
 type oidcClaims struct {
-	jwt.RegisteredClaims
+	Sub   string   `json:"sub"`
 	Email string   `json:"email"`
 	Name  string   `json:"name"`
+	Iss   string   `json:"iss"`
+	Aud   any      `json:"aud"`
+	Exp   int64    `json:"exp"`
+	Nbf   int64    `json:"nbf"`
+	Iat   int64    `json:"iat"`
 	Roles []string `json:"roles"`
 }
 
-func (c oidcClaims) audienceOK(want string) bool {
-	if want == "" {
-		return true
-	}
-	for _, a := range c.Audience {
-		if a == want {
-			return true
-		}
-	}
-	return false
-}
-
-type oidcVerifier struct {
-	cfg    Config
-	client *http.Client
-
-	mu        sync.Mutex
-	jwksURL   string
-	keys      map[string]crypto.PublicKey
-	fetchedAt time.Time
-}
-
-var verifierCache sync.Map // string -> *oidcVerifier
-
-func (c Config) verifyOIDC(ctx context.Context, token string) (oidcClaims, error) {
-	if c.AllowUnsignedOIDC && c.AllowInsecureDev {
-		return parseUnsignedOIDC(token, c)
-	}
-	if c.verifier != nil {
-		return c.verifier.Verify(ctx, token)
-	}
-	key := c.OIDCIssuer + "|" + c.OIDCJWKSURL + "|" + c.OIDCAudience
-	if cached, ok := verifierCache.Load(key); ok {
-		return cached.(*oidcVerifier).Verify(ctx, token)
-	}
-	v := newOIDCVerifier(c)
-	actual, _ := verifierCache.LoadOrStore(key, v)
-	return actual.(*oidcVerifier).Verify(ctx, token)
-}
-
-func newOIDCVerifier(cfg Config) *oidcVerifier {
-	client := cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: oidcHTTPTimeout}
-	}
-	return &oidcVerifier{cfg: cfg, client: client, keys: map[string]crypto.PublicKey{}}
-}
-
-func (v *oidcVerifier) Verify(ctx context.Context, token string) (oidcClaims, error) {
-	parser := jwt.NewParser(
-		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg(), jwt.SigningMethodES256.Alg()}),
-		jwt.WithIssuer(v.cfg.OIDCIssuer),
-		jwt.WithAudience(v.cfg.OIDCAudience),
-		jwt.WithExpirationRequired(),
-		jwt.WithLeeway(oidcLeeway),
-	)
-	var claims oidcClaims
-	_, err := parser.ParseWithClaims(token, &claims, func(t *jwt.Token) (any, error) {
-		kid, _ := t.Header["kid"].(string)
-		return v.publicKey(ctx, kid)
-	})
-	if err != nil {
-		return oidcClaims{}, errAuth("oidc token verification failed")
-	}
-	if strings.TrimSpace(claims.Subject) == "" {
-		return oidcClaims{}, errAuth("oidc claims.sub required")
-	}
-	if !claims.audienceOK(v.cfg.OIDCAudience) {
-		return oidcClaims{}, errAuth("oidc aud mismatch")
-	}
-	if v.cfg.OIDCIssuer != "" && claims.Issuer != v.cfg.OIDCIssuer {
-		return oidcClaims{}, errAuth("oidc iss mismatch")
-	}
-	return claims, nil
-}
-
-func (v *oidcVerifier) publicKey(ctx context.Context, kid string) (crypto.PublicKey, error) {
-	if err := v.refresh(ctx, false); err != nil {
-		return nil, err
-	}
-	if k, ok := v.lookup(kid); ok {
-		return k, nil
-	}
-	if err := v.refresh(ctx, true); err != nil {
-		return nil, err
-	}
-	if k, ok := v.lookup(kid); ok {
-		return k, nil
-	}
-	return nil, fmt.Errorf("no matching jwk")
-}
-
-func (v *oidcVerifier) lookup(kid string) (crypto.PublicKey, bool) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if kid != "" {
-		k, ok := v.keys[kid]
-		return k, ok
-	}
-	if len(v.keys) == 1 {
-		for _, k := range v.keys {
-			return k, true
-		}
-	}
-	return nil, false
-}
-
-func (v *oidcVerifier) refresh(ctx context.Context, force bool) error {
-	v.mu.Lock()
-	fresh := time.Since(v.fetchedAt) < jwksCacheTTL && len(v.keys) > 0
-	v.mu.Unlock()
-	if fresh && !force {
-		return nil
-	}
-	jwksURL, err := v.resolveJWKSURL(ctx)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := v.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("jwks status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
-	keys, err := parseJWKS(body)
-	if err != nil {
-		return err
-	}
-	v.mu.Lock()
-	v.keys = keys
-	v.jwksURL = jwksURL
-	v.fetchedAt = time.Now()
-	v.mu.Unlock()
-	return nil
-}
-
-func (v *oidcVerifier) resolveJWKSURL(ctx context.Context) (string, error) {
-	if u := strings.TrimSpace(v.cfg.OIDCJWKSURL); u != "" {
-		return u, nil
-	}
-	v.mu.Lock()
-	cached := v.jwksURL
-	v.mu.Unlock()
-	if cached != "" {
-		return cached, nil
-	}
-	issuer := strings.TrimRight(v.cfg.OIDCIssuer, "/")
-	disco := issuer + "/.well-known/openid-configuration"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, disco, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := v.client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("oidc discovery status %d", resp.StatusCode)
-	}
-	var doc struct {
-		JWKSURI string `json:"jwks_uri"`
-		Issuer  string `json:"issuer"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(doc.JWKSURI) == "" {
-		return "", fmt.Errorf("oidc discovery missing jwks_uri")
-	}
-	return doc.JWKSURI, nil
+type jwtHeader struct {
+	Alg string `json:"alg"`
+	Kid string `json:"kid"`
+	Typ string `json:"typ"`
 }
 
 type jwksDoc struct {
@@ -222,8 +52,8 @@ type jwksDoc struct {
 type jwk struct {
 	Kty string `json:"kty"`
 	Kid string `json:"kid"`
-	Use string `json:"use"`
 	Alg string `json:"alg"`
+	Use string `json:"use"`
 	N   string `json:"n"`
 	E   string `json:"e"`
 	Crv string `json:"crv"`
@@ -231,119 +61,339 @@ type jwk struct {
 	Y   string `json:"y"`
 }
 
-func parseJWKS(body []byte) (map[string]crypto.PublicKey, error) {
-	var doc jwksDoc
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, err
-	}
-	out := map[string]crypto.PublicKey{}
-	for i, k := range doc.Keys {
-		if k.Use != "" && k.Use != "sig" {
-			continue
-		}
-		pub, err := k.publicKey()
-		if err != nil {
-			continue
-		}
-		kid := k.Kid
-		if kid == "" {
-			kid = fmt.Sprintf("idx-%d", i)
-		}
-		out[kid] = pub
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("jwks has no usable signing keys")
-	}
-	return out, nil
+type discoveryDoc struct {
+	Issuer  string `json:"issuer"`
+	JWKSURI string `json:"jwks_uri"`
 }
 
-func (k jwk) publicKey() (crypto.PublicKey, error) {
-	switch k.Kty {
-	case "RSA":
-		nb, err := base64.RawURLEncoding.DecodeString(k.N)
-		if err != nil {
-			return nil, err
-		}
-		eb, err := base64.RawURLEncoding.DecodeString(k.E)
-		if err != nil {
-			return nil, err
-		}
-		var e int
-		for _, b := range eb {
-			e = e<<8 + int(b)
-		}
-		if e == 0 {
-			return nil, fmt.Errorf("bad rsa exponent")
-		}
-		return &rsa.PublicKey{N: new(big.Int).SetBytes(nb), E: e}, nil
-	case "EC":
-		if k.Crv != "P-256" {
-			return nil, fmt.Errorf("unsupported crv")
-		}
-		xb, err := base64.RawURLEncoding.DecodeString(k.X)
-		if err != nil {
-			return nil, err
-		}
-		yb, err := base64.RawURLEncoding.DecodeString(k.Y)
-		if err != nil {
-			return nil, err
-		}
-		raw, err := uncompressedP256(xb, yb)
-		if err != nil {
-			return nil, err
-		}
-		return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), raw)
-	default:
-		return nil, fmt.Errorf("unsupported kty")
-	}
+// JWKSVerifier verifies RS256/ES256 JWTs against a JWKS endpoint.
+type JWKSVerifier struct {
+	Issuer   string
+	Audience string
+	JWKSURL  string
+	Client   *http.Client
+	Now      func() time.Time
+
+	mu        sync.Mutex
+	cached    jwksDoc
+	cachedAt  time.Time
+	cachedURL string
 }
 
-// parseUnsignedOIDC is only reachable when AUTH_ALLOW_INSECURE_DEV and AUTH_OIDC_ALLOW_UNSIGNED are set.
-func uncompressedP256(x, y []byte) ([]byte, error) {
-	if len(x) == 0 || len(y) == 0 || len(x) > 32 || len(y) > 32 {
-		return nil, fmt.Errorf("bad p256 coordinate")
+func (v *JWKSVerifier) client() *http.Client {
+	if v.Client != nil {
+		return v.Client
 	}
-	out := make([]byte, 65)
-	out[0] = 0x04
-	copy(out[1+32-len(x):33], x)
-	copy(out[33+32-len(y):], y)
-	return out, nil
+	return &http.Client{Timeout: 10 * time.Second}
 }
 
-func parseUnsignedOIDC(token string, cfg Config) (oidcClaims, error) {
+func (v *JWKSVerifier) now() time.Time {
+	if v.Now != nil {
+		return v.Now()
+	}
+	return time.Now()
+}
+
+// Verify checks signature, issuer, audience, expiry, and subject.
+func (v *JWKSVerifier) Verify(ctx context.Context, token string) (oidcClaims, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return oidcClaims{}, errAuth("oidc requires JWT-shaped bearer (header.payload.sig)")
+		return oidcClaims{}, errAuth("oidc requires a signed JWT (header.payload.sig)")
 	}
-	raw, err := decodeB64(parts[1])
+	headerRaw, err := decodeB64(parts[0])
 	if err != nil {
-		return oidcClaims{}, errAuth("oidc payload decode failed")
+		return oidcClaims{}, errAuth("oidc jwt header decode failed")
 	}
-	var c oidcClaims
-	if err := json.Unmarshal(raw, &c); err != nil {
-		return oidcClaims{}, errAuth("oidc payload must be JSON claims")
+	var hdr jwtHeader
+	if err := json.Unmarshal(headerRaw, &hdr); err != nil {
+		return oidcClaims{}, errAuth("oidc jwt header must be JSON")
 	}
-	if strings.TrimSpace(c.Subject) == "" {
-		// encoding/json on RegisteredClaims uses "sub"
-		var legacy struct {
-			Sub string `json:"sub"`
-		}
-		_ = json.Unmarshal(raw, &legacy)
-		c.Subject = legacy.Sub
+	alg := strings.ToUpper(strings.TrimSpace(hdr.Alg))
+	if alg == "" || alg == "NONE" {
+		return oidcClaims{}, errAuth("oidc unsigned tokens are rejected")
 	}
-	if strings.TrimSpace(c.Subject) == "" {
+	if alg != "RS256" && alg != "ES256" && alg != "RS384" && alg != "RS512" && alg != "ES384" {
+		return oidcClaims{}, errAuth("oidc jwt alg not allowed")
+	}
+	if strings.TrimSpace(parts[2]) == "" {
+		return oidcClaims{}, errAuth("oidc jwt signature missing")
+	}
+
+	keys, err := v.keys(ctx)
+	if err != nil {
+		return oidcClaims{}, errAuth("oidc jwks unavailable")
+	}
+	key, err := pickKey(keys, hdr.Kid, alg)
+	if err != nil {
+		return oidcClaims{}, err
+	}
+	signing := parts[0] + "." + parts[1]
+	sig, err := decodeB64(parts[2])
+	if err != nil {
+		return oidcClaims{}, errAuth("oidc jwt signature decode failed")
+	}
+	if err := verifySig(alg, key, []byte(signing), sig); err != nil {
+		return oidcClaims{}, errAuth("oidc jwt signature invalid")
+	}
+
+	payload, err := decodeB64(parts[1])
+	if err != nil {
+		return oidcClaims{}, errAuth("oidc jwt payload decode failed")
+	}
+	var claims oidcClaims
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return oidcClaims{}, errAuth("oidc jwt payload must be JSON claims")
+	}
+	if strings.TrimSpace(claims.Sub) == "" {
 		return oidcClaims{}, errAuth("oidc claims.sub required")
 	}
-	if cfg.OIDCIssuer != "" && c.Issuer != "" && c.Issuer != cfg.OIDCIssuer {
+	now := v.now().Unix()
+	if claims.Exp == 0 {
+		return oidcClaims{}, errAuth("oidc claims.exp required")
+	}
+	if now >= claims.Exp {
+		return oidcClaims{}, errAuth("oidc token expired")
+	}
+	if claims.Nbf != 0 && now < claims.Nbf {
+		return oidcClaims{}, errAuth("oidc token not yet valid")
+	}
+	if v.Issuer != "" && claims.Iss != v.Issuer {
 		return oidcClaims{}, errAuth("oidc iss mismatch")
 	}
-	if cfg.OIDCIssuer != "" && c.Issuer == "" {
-		return oidcClaims{}, errAuth("oidc claims.iss required when AUTH_OIDC_ISSUER set")
-	}
-	if !c.audienceOK(cfg.OIDCAudience) {
+	if !claims.audienceOK(v.Audience) {
 		return oidcClaims{}, errAuth("oidc aud mismatch")
 	}
-	return c, nil
+	return claims, nil
+}
+
+func (v *JWKSVerifier) keys(ctx context.Context) (jwksDoc, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.cached.Keys) > 0 && v.now().Sub(v.cachedAt) < jwksCacheTTL {
+		return v.cached, nil
+	}
+	url := strings.TrimSpace(v.JWKSURL)
+	if url == "" {
+		discovered, err := v.discover(ctx)
+		if err != nil {
+			return jwksDoc{}, err
+		}
+		url = discovered
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return jwksDoc{}, err
+	}
+	resp, err := v.client().Do(req)
+	if err != nil {
+		return jwksDoc{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return jwksDoc{}, fmt.Errorf("jwks status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return jwksDoc{}, err
+	}
+	var doc jwksDoc
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return jwksDoc{}, err
+	}
+	if len(doc.Keys) == 0 {
+		return jwksDoc{}, fmt.Errorf("jwks empty")
+	}
+	v.cached = doc
+	v.cachedAt = v.now()
+	v.cachedURL = url
+	return doc, nil
+}
+
+func (v *JWKSVerifier) discover(ctx context.Context) (string, error) {
+	issuer := strings.TrimRight(strings.TrimSpace(v.Issuer), "/")
+	if issuer == "" {
+		return "", fmt.Errorf("issuer required for discovery")
+	}
+	u := issuer + "/.well-known/openid-configuration"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := v.client().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("discovery status %d", resp.StatusCode)
+	}
+	var doc discoveryDoc
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(doc.JWKSURI) == "" {
+		return "", fmt.Errorf("discovery missing jwks_uri")
+	}
+	return doc.JWKSURI, nil
+}
+
+// Warm fetches JWKS so a misconfigured IdP fails at startup.
+func (v *JWKSVerifier) Warm(ctx context.Context) error {
+	_, err := v.keys(ctx)
+	return err
+}
+
+func pickKey(doc jwksDoc, kid, alg string) (jwk, error) {
+	var fallback *jwk
+	for i := range doc.Keys {
+		k := doc.Keys[i]
+		if kid != "" && k.Kid != kid {
+			continue
+		}
+		if k.Alg != "" && !strings.EqualFold(k.Alg, alg) {
+			continue
+		}
+		if kid != "" {
+			return k, nil
+		}
+		if fallback == nil {
+			cp := k
+			fallback = &cp
+		}
+	}
+	if fallback != nil {
+		return *fallback, nil
+	}
+	return jwk{}, errAuth("oidc jwks key not found")
+}
+
+func verifySig(alg string, key jwk, signing, sig []byte) error {
+	switch alg {
+	case "RS256", "RS384", "RS512":
+		pub, err := rsaPublic(key)
+		if err != nil {
+			return err
+		}
+		hash, hashed := hashFor(alg, signing)
+		return rsa.VerifyPKCS1v15(pub, hash, hashed, sig)
+	case "ES256", "ES384":
+		pub, err := ecdsaPublic(key)
+		if err != nil {
+			return err
+		}
+		_, hashed := hashFor(alg, signing)
+		r, s, err := ecdsaRS(sig, pub.Curve.Params().BitSize)
+		if err != nil {
+			return err
+		}
+		if !ecdsa.Verify(pub, hashed, r, s) {
+			return fmt.Errorf("ecdsa verify failed")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported alg")
+	}
+}
+
+func hashFor(alg string, signing []byte) (crypto.Hash, []byte) {
+	switch alg {
+	case "RS384", "ES384":
+		sum := sha512.Sum384(signing)
+		return crypto.SHA384, sum[:]
+	case "RS512":
+		sum := sha512.Sum512(signing)
+		return crypto.SHA512, sum[:]
+	default:
+		sum := sha256.Sum256(signing)
+		return crypto.SHA256, sum[:]
+	}
+}
+
+func rsaPublic(k jwk) (*rsa.PublicKey, error) {
+	if !strings.EqualFold(k.Kty, "RSA") {
+		return nil, fmt.Errorf("expected RSA key")
+	}
+	nb, err := decodeB64(k.N)
+	if err != nil {
+		return nil, err
+	}
+	eb, err := decodeB64(k.E)
+	if err != nil {
+		return nil, err
+	}
+	var e int
+	for _, b := range eb {
+		e = e<<8 + int(b)
+	}
+	if e == 0 {
+		return nil, fmt.Errorf("invalid rsa exponent")
+	}
+	return &rsa.PublicKey{N: new(big.Int).SetBytes(nb), E: e}, nil
+}
+
+func ecdsaPublic(k jwk) (*ecdsa.PublicKey, error) {
+	if !strings.EqualFold(k.Kty, "EC") {
+		return nil, fmt.Errorf("expected EC key")
+	}
+	var curve elliptic.Curve
+	switch k.Crv {
+	case "P-256":
+		curve = elliptic.P256()
+	case "P-384":
+		curve = elliptic.P384()
+	default:
+		return nil, fmt.Errorf("unsupported curve")
+	}
+	xb, err := decodeB64(k.X)
+	if err != nil {
+		return nil, err
+	}
+	yb, err := decodeB64(k.Y)
+	if err != nil {
+		return nil, err
+	}
+	byteLen := (curve.Params().BitSize + 7) / 8
+	if len(xb) > byteLen || len(yb) > byteLen {
+		return nil, fmt.Errorf("invalid ec coordinate length")
+	}
+	uncompressed := make([]byte, 1+2*byteLen)
+	uncompressed[0] = 0x04
+	copy(uncompressed[1+byteLen-len(xb):1+byteLen], xb)
+	copy(uncompressed[1+2*byteLen-len(yb):], yb)
+	return ecdsa.ParseUncompressedPublicKey(curve, uncompressed)
+}
+
+func ecdsaRS(sig []byte, bits int) (*big.Int, *big.Int, error) {
+	size := (bits + 7) / 8
+	if len(sig) != 2*size {
+		return nil, nil, fmt.Errorf("invalid ecdsa signature length")
+	}
+	r := new(big.Int).SetBytes(sig[:size])
+	s := new(big.Int).SetBytes(sig[size:])
+	return r, s, nil
+}
+
+func (c oidcClaims) audienceOK(want string) bool {
+	if want == "" {
+		return false
+	}
+	switch v := c.Aud.(type) {
+	case string:
+		return v == want
+	case []any:
+		for _, a := range v {
+			if s, ok := a.(string); ok && s == want {
+				return true
+			}
+		}
+	case []string:
+		for _, s := range v {
+			if s == want {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func decodeB64(s string) ([]byte, error) {
@@ -353,11 +403,20 @@ func decodeB64(s string) ([]byte, error) {
 	return base64.URLEncoding.DecodeString(s)
 }
 
-// MintStubOIDCToken builds an unsigned JWT-shaped token. Production OIDC rejects it.
-func MintStubOIDCToken(claims map[string]any) string {
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
-	payload, _ := json.Marshal(claims)
-	body := base64.RawURLEncoding.EncodeToString(payload)
-	sig := base64.RawURLEncoding.EncodeToString([]byte("stub-sig"))
-	return header + "." + body + "." + sig
+// rsaJWK encodes a public RSA key as a JWK (tests and local JWKS fixtures).
+func rsaJWK(kid string, pub *rsa.PublicKey) jwk {
+	e := make([]byte, 8)
+	binary.BigEndian.PutUint64(e, uint64(pub.E))
+	i := 0
+	for i < len(e)-1 && e[i] == 0 {
+		i++
+	}
+	return jwk{
+		Kty: "RSA",
+		Kid: kid,
+		Alg: "RS256",
+		Use: "sig",
+		N:   base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
+		E:   base64.RawURLEncoding.EncodeToString(e[i:]),
+	}
 }

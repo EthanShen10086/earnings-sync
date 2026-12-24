@@ -13,8 +13,7 @@ func TestGatewayRoutesAndRateLimit(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "up:"+r.URL.Path)
 	}))
-	defer upstream.Close()
-
+	defer func() { upstream.Close() }()
 	gw := gateway.New(100, 10)
 	gw.RegisterRoute(gateway.Route{Prefix: "/proxy", Upstream: upstream.URL, Service: "echo"})
 	local := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

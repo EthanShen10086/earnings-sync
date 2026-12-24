@@ -8,13 +8,13 @@ HTTP/tRPC 服务的 monorepo 应用边界。**可执行入口仍在仓库根** `
 # 仓库根
 make run
 # 等价：
-AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass go run ./cmd/server -conf trpc_go.yaml
+go run ./cmd/server -conf trpc_go.yaml
 ```
 
 建议演示环境：
 
 ```bash
-AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass STORAGE_MODE=dual \
+APP_ENV=development AUTH_MODE=bypass STORAGE_MODE=dual \
   DATABASE_URL=postgres://earnings:earnings@127.0.0.1:5432/earnings?sslmode=disable \
   go run ./cmd/server -conf trpc_go.yaml
 ```

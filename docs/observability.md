@@ -6,8 +6,8 @@
 
 | 组件 | 说明 |
 | --- | --- |
-| slog JSON + trpc-go/log | `internal/observe`；密钥字段脱敏；带 `trace_id` / `span_id` 时自动注入 |
-| 探测 | `GET /livez` 存活、`GET /readyz` 就绪、`GET /healthz` 汇总 |
+| slog JSON | `internal/observe`；带 `trace_id` / `span_id`；密钥字段与 Bearer/Cookie/webhook 会脱敏 |
+| 探针 | `GET /livez` 存活、`GET /readyz` 就绪（关机 drain 时 503）、`GET /healthz` 汇总 |
 | Prometheus | `GET /metrics`；`deploy/prometheus.yml` 抓取 `host.docker.internal:8090` |
 | Alert rules | `deploy/alert-rules.yml` **已挂进** Prometheus（compose profile `observe`）；进程内 `LoadAlertRules` → `/v1/ops/alerts` |
 | OTLP HTTP | `OTEL_EXPORTER_OTLP_ENDPOINT`；空则 noop tracer，服务仍可启动 |
@@ -19,7 +19,7 @@
 
 ```bash
 # API（可不设 OTEL）
-AUTH_ALLOW_INSECURE_DEV=1 AUTH_MODE=bypass STORAGE_MODE=dual \
+APP_ENV=development AUTH_MODE=bypass STORAGE_MODE=dual \
   DATABASE_URL=postgres://earnings:earnings@127.0.0.1:5432/earnings?sslmode=disable \
   go run ./cmd/server -conf trpc_go.yaml
 

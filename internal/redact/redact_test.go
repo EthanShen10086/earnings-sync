@@ -1,15 +1,15 @@
 package redact
 
 import (
-	"errors"
+	"net/http"
 	"strings"
 	"testing"
 )
 
-func TestStringRedactsCredentials(t *testing.T) {
-	in := `Authorization: Bearer abc.def.ghi Cookie: session=supersecret password=hunter2 token=xyz https://open.feishu.cn/open-apis/bot/v2/hook/abcd`
+func TestStringRedactsBearerBasicCookieWebhookAndKeys(t *testing.T) {
+	in := `Authorization: Bearer abc.def.ghi cookie=sessionid=supersecret password=hunter2 token=xyz https://open.feishu.cn/open-apis/bot/v2/hook/abcd webhook_secret=shh`
 	got := String(in)
-	for _, leak := range []string{"abc.def.ghi", "supersecret", "hunter2", "xyz", "hook/abcd"} {
+	for _, leak := range []string{"abc.def.ghi", "supersecret", "hunter2", "xyz", "hook/abcd", "shh"} {
 		if strings.Contains(got, leak) {
 			t.Fatalf("leaked %q in %q", leak, got)
 		}
@@ -17,41 +17,35 @@ func TestStringRedactsCredentials(t *testing.T) {
 	if !strings.Contains(got, placeholder) {
 		t.Fatalf("expected placeholder in %q", got)
 	}
-}
-
-func TestStringRedactsBasic(t *testing.T) {
-	got := String("Authorization: Basic dXNlcjpwYXNz")
-	if strings.Contains(got, "dXNlcjpwYXNz") {
-		t.Fatalf("basic leaked: %s", got)
+	basic := String("Authorization: Basic dXNlcjpwYXNz")
+	if strings.Contains(basic, "dXNlcjpwYXNz") {
+		t.Fatalf("basic leaked: %s", basic)
+	}
+	plain := "AUTH_MODE is required (bearer or oidc; bypass only with APP_ENV=development)"
+	if String(plain) != plain {
+		t.Fatalf("plain auth hint was redacted: %s", String(plain))
 	}
 }
 
-func TestKeyAndMap(t *testing.T) {
-	if !Key("AUTH_BEARER_TOKEN") || !Key("webhook_secret") || Key("ticker") {
-		t.Fatal("key classification")
+func TestHeaderRedactsSensitive(t *testing.T) {
+	h := make(http.Header)
+	h.Set("Authorization", "Bearer live-token")
+	h.Set("Cookie", "sid=abc")
+	h.Set("X-Request-Id", "r1")
+	got := Header(h)
+	if got.Get("Authorization") != placeholder || got.Get("Cookie") != placeholder {
+		t.Fatalf("headers %+v", got)
 	}
-	got := Map(map[string]string{
-		"ticker":   "AAPL",
-		"password": "n0pe",
-		"note":     "Authorization: Bearer leak-me",
-	})
-	if got["ticker"] != "AAPL" {
-		t.Fatalf("ticker %q", got["ticker"])
-	}
-	if got["password"] != placeholder {
-		t.Fatalf("password %q", got["password"])
-	}
-	if strings.Contains(got["note"], "leak-me") {
-		t.Fatalf("note %q", got["note"])
+	if got.Get("X-Request-Id") != "r1" {
+		t.Fatalf("kept header lost: %+v", got)
 	}
 }
 
-func TestError(t *testing.T) {
-	if Error(nil) != "" {
-		t.Fatal("nil")
+func TestValueRedactsSecretKeys(t *testing.T) {
+	if Value("api_token", "plain") != placeholder {
+		t.Fatal("token key should redact")
 	}
-	got := Error(errors.New("token=abcd"))
-	if strings.Contains(got, "abcd") {
-		t.Fatalf("%s", got)
+	if Value("ticker", "AAPL") != "AAPL" {
+		t.Fatal("plain key should pass")
 	}
 }

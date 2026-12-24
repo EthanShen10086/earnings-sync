@@ -27,7 +27,7 @@ func TestPGRunStoreClientRequestIdempotentAcrossHandles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pg.Close()
+	defer func() { _ = pg.Close() }()
 	pg.MigrationsDir = mig
 	if err := pg.Migrate(ctx); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestOpenPersistentRunsFallsBackToFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	defer func() { _ = cleanup() }()
 	if _, ok := runs.(*RunStore); !ok {
 		t.Fatalf("expected *RunStore, got %T", runs)
 	}

@@ -27,7 +27,7 @@ func TestPostgresUpsertIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	s.MigrationsDir = filepath.Join(root, "migrations")
 
 	ex := model.Extraction{

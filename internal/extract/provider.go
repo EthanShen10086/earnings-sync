@@ -71,7 +71,7 @@ func (p HTTPProvider) Complete(ctx context.Context, system, user string) (string
 	if err != nil {
 		return "", TokenUsage{}, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
 		return "", TokenUsage{}, err

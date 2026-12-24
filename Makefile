@@ -89,7 +89,7 @@ tidy:
 	go mod tidy
 
 run:
-	AUTH_ALLOW_INSECURE_DEV=$${AUTH_ALLOW_INSECURE_DEV:-1} AUTH_MODE=$${AUTH_MODE:-bypass} go run ./cmd/server -conf trpc_go.yaml
+	APP_ENV=$${APP_ENV:-development} AUTH_MODE=$${AUTH_MODE:-bypass} go run ./cmd/server -conf trpc_go.yaml
 
 doctor:
 	go run ./cmd/doctor

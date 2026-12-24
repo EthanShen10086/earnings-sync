@@ -54,7 +54,7 @@ func TestFilePersistsAcrossOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b2.Close()
+	defer func() { _ = b2.Close() }()
 	if b2.Len() != 1 {
 		t.Fatalf("expected reload len=1 got %d", b2.Len())
 	}
@@ -70,7 +70,7 @@ func TestOpenWithoutBrokers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bus.Close()
+	defer func() { _ = bus.Close() }()
 	if st.Backend != "memory" || st.Configured {
 		t.Fatalf("%+v", st)
 	}
@@ -79,7 +79,7 @@ func TestOpenWithoutBrokers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bus2.Close()
+	defer func() { _ = bus2.Close() }()
 	if st2.Backend != "file" {
 		t.Fatalf("%+v", st2)
 	}
@@ -91,7 +91,7 @@ func TestOpenUnreachableBrokersDegrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bus.Close()
+	defer func() { _ = bus.Close() }()
 	if !st.Degraded || st.Backend != "memory" {
 		t.Fatalf("%+v", st)
 	}

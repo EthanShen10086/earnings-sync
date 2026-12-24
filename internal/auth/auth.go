@@ -1,16 +1,17 @@
 // Package auth provides IAM/SSO for the HTTP API.
-// Production defaults fail closed: AUTH_MODE is required, bypass and unsigned
-// tokens need AUTH_ALLOW_INSECURE_DEV=1, and OIDC verifies JWT signatures.
+// AUTH_MODE is fail-closed: the process refuses to start without an explicit
+// mode. AUTH_MODE=bypass is allowed only when APP_ENV=development.
+// AUTH_MODE=oidc verifies JWT signatures via JWKS (RS256/ES256) plus iss/aud/exp.
 package auth
 
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/EthanShen10086/earnings-sync/internal/redact"
 )
@@ -21,10 +22,10 @@ type contextKey struct{}
 const (
 	ModeBypass = "bypass" // local/dev only: inject a synthetic principal
 	ModeBearer = "bearer" // shared static token
-	ModeOIDC   = "oidc"   // JWT verified via JWKS (RS256/ES256)
+	ModeOIDC   = "oidc"   // signed JWT verified against JWKS
 )
 
-const insecureDevEnv = "AUTH_ALLOW_INSECURE_DEV"
+const envDevelopment = "development"
 
 // Principal is the caller identity attached to the request context.
 type Principal struct {
@@ -38,21 +39,20 @@ type Principal struct {
 
 // Config is loaded from environment (see LoadConfig).
 type Config struct {
-	Mode              string
-	AllowInsecureDev  bool
-	AllowUnsignedOIDC bool
-	DevSubject        string
-	DevEmail          string
-	DevName           string
-	DevRoles          []string
-	DevTenant         string
-	BearerToken       string
-	OIDCIssuer        string
-	OIDCClientID      string
-	OIDCAudience      string
-	OIDCJWKSURL       string
-	HTTPClient        *http.Client
-	verifier          *oidcVerifier
+	Mode         string
+	DevMode      bool
+	DevSubject   string
+	DevEmail     string
+	DevName      string
+	DevRoles     []string
+	DevTenant    string
+	BearerToken  string
+	OIDCIssuer   string
+	OIDCClientID string
+	OIDCAudience string
+	OIDCJWKSURL  string
+	Verifier     TokenVerifier
+	HTTPClient   *http.Client
 }
 
 // LoadConfig reads AUTH_* env vars. Missing AUTH_MODE does not fall back to bypass.
@@ -60,28 +60,32 @@ func LoadConfig() Config {
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv("AUTH_MODE")))
 	roles := splitCSV(env("AUTH_DEV_ROLES", "admin,reader"))
 	return Config{
-		Mode:              mode,
-		AllowInsecureDev:  envBool(insecureDevEnv),
-		AllowUnsignedOIDC: envBool("AUTH_OIDC_ALLOW_UNSIGNED"),
-		DevSubject:        env("AUTH_DEV_SUBJECT", "dev-user"),
-		DevEmail:          env("AUTH_DEV_EMAIL", "dev@localhost"),
-		DevName:           env("AUTH_DEV_NAME", "Dev Bypass"),
-		DevRoles:          roles,
-		DevTenant:         env("AUTH_DEV_TENANT", "local"),
-		BearerToken:       os.Getenv("AUTH_BEARER_TOKEN"),
-		OIDCIssuer:        strings.TrimSpace(os.Getenv("AUTH_OIDC_ISSUER")),
-		OIDCClientID:      strings.TrimSpace(os.Getenv("AUTH_OIDC_CLIENT_ID")),
-		OIDCAudience:      strings.TrimSpace(os.Getenv("AUTH_OIDC_AUDIENCE")),
-		OIDCJWKSURL:       strings.TrimSpace(os.Getenv("AUTH_OIDC_JWKS_URL")),
+		Mode:         mode,
+		DevMode:      isDevelopment(),
+		DevSubject:   env("AUTH_DEV_SUBJECT", "dev-user"),
+		DevEmail:     env("AUTH_DEV_EMAIL", "dev@localhost"),
+		DevName:      env("AUTH_DEV_NAME", "Dev Bypass"),
+		DevRoles:     roles,
+		DevTenant:    env("AUTH_DEV_TENANT", "local"),
+		BearerToken:  os.Getenv("AUTH_BEARER_TOKEN"),
+		OIDCIssuer:   strings.TrimSpace(os.Getenv("AUTH_OIDC_ISSUER")),
+		OIDCClientID: strings.TrimSpace(os.Getenv("AUTH_OIDC_CLIENT_ID")),
+		OIDCAudience: strings.TrimSpace(os.Getenv("AUTH_OIDC_AUDIENCE")),
+		OIDCJWKSURL:  strings.TrimSpace(os.Getenv("AUTH_OIDC_JWKS_URL")),
 	}
 }
 
-// ValidateStartup refuses insecure defaults unless explicit local development is opted in.
-func (c Config) ValidateStartup() error {
+func isDevelopment() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	return v == envDevelopment || v == "dev" || v == "local"
+}
+
+// Validate enforces fail-closed startup rules.
+func (c Config) Validate() error {
 	switch c.Mode {
 	case ModeBypass:
-		if !c.AllowInsecureDev {
-			return fmt.Errorf("AUTH_MODE=bypass requires %s=1 (local development only)", insecureDevEnv)
+		if !c.DevMode {
+			return fmt.Errorf("AUTH_MODE=bypass requires APP_ENV=development")
 		}
 		return nil
 	case ModeBearer:
@@ -96,15 +100,44 @@ func (c Config) ValidateStartup() error {
 		if c.OIDCAudience == "" {
 			return fmt.Errorf("AUTH_MODE=oidc requires AUTH_OIDC_AUDIENCE")
 		}
-		if c.AllowUnsignedOIDC && !c.AllowInsecureDev {
-			return fmt.Errorf("AUTH_OIDC_ALLOW_UNSIGNED requires %s=1", insecureDevEnv)
-		}
 		return nil
 	case "":
-		return fmt.Errorf("AUTH_MODE is required (bearer|oidc); local bypass needs AUTH_MODE=bypass and %s=1", insecureDevEnv)
+		return fmt.Errorf("AUTH_MODE is required (bearer or oidc; bypass only with APP_ENV=development)")
 	default:
-		return fmt.Errorf("unsupported AUTH_MODE %q", c.Mode)
+		return fmt.Errorf("unknown AUTH_MODE %q", c.Mode)
 	}
+}
+
+// Prepare validates config and, for OIDC, constructs a JWKS verifier and warms keys.
+func (c *Config) Prepare(ctx context.Context) error {
+	if c == nil {
+		return fmt.Errorf("auth config is nil")
+	}
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if c.Mode != ModeOIDC {
+		return nil
+	}
+	if c.Verifier != nil {
+		return nil
+	}
+	v := &JWKSVerifier{
+		Issuer:   c.OIDCIssuer,
+		Audience: c.OIDCAudience,
+		JWKSURL:  c.OIDCJWKSURL,
+		Client:   c.HTTPClient,
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	warmCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := v.Warm(warmCtx); err != nil {
+		return fmt.Errorf("oidc jwks: %w", err)
+	}
+	c.Verifier = v
+	return nil
 }
 
 // Providers lists SSO/IdP options for discovery UIs.
@@ -114,8 +147,8 @@ func (c Config) Providers() []map[string]any {
 		{
 			"id":          "dev-bypass",
 			"type":        "bypass",
-			"enabled":     c.Mode == ModeBypass && c.AllowInsecureDev,
-			"description": "Local synthetic principal; requires AUTH_ALLOW_INSECURE_DEV=1",
+			"enabled":     c.Mode == ModeBypass && c.DevMode,
+			"description": "Local synthetic principal; requires APP_ENV=development",
 		},
 		{
 			"id":          "static-bearer",
@@ -128,13 +161,12 @@ func (c Config) Providers() []map[string]any {
 			"type":        "oidc",
 			"enabled":     c.Mode == ModeOIDC,
 			"ready":       oidcReady,
-			"stub":        c.AllowUnsignedOIDC && c.AllowInsecureDev,
-			"live_ready":  oidcReady && !c.AllowUnsignedOIDC,
+			"stub":        false,
+			"live_ready":  oidcReady,
 			"issuer":      c.OIDCIssuer,
 			"client_id":   c.OIDCClientID,
 			"audience":    c.OIDCAudience,
-			"jwks_url":    c.OIDCJWKSURL,
-			"description": "OIDC Bearer JWT verified with JWKS (RS256/ES256) plus iss/aud/exp",
+			"description": "OIDC: Bearer JWT verified via JWKS (RS256/ES256) with iss/aud/exp",
 		},
 	}
 }
@@ -152,7 +184,7 @@ func Middleware(cfg Config, next http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("WWW-Authenticate", challenge(cfg))
 			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": redact.Error(err)})
+			_, _ = w.Write([]byte(`{"error":"` + jsonSafe(redact.String(err.Error())) + `"}`))
 			return
 		}
 		ctx := context.WithValue(r.Context(), contextKey{}, p)
@@ -168,7 +200,7 @@ func Authenticate(cfg Config, r *http.Request) (Principal, error) {
 		if cfg.BearerToken == "" {
 			return Principal{}, errAuth("AUTH_BEARER_TOKEN not configured")
 		}
-		if tok == "" || !tokenEqual(tok, cfg.BearerToken) {
+		if tok == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(cfg.BearerToken)) != 1 {
 			return Principal{}, errAuth("invalid or missing bearer token")
 		}
 		return Principal{
@@ -184,7 +216,10 @@ func Authenticate(cfg Config, r *http.Request) (Principal, error) {
 		if tok == "" {
 			return Principal{}, errAuth("oidc mode requires Authorization: Bearer <jwt>")
 		}
-		claims, err := cfg.verifyOIDC(r.Context(), tok)
+		if cfg.Verifier == nil {
+			return Principal{}, errAuth("oidc verifier not configured")
+		}
+		claims, err := cfg.Verifier.Verify(r.Context(), tok)
 		if err != nil {
 			return Principal{}, err
 		}
@@ -201,7 +236,7 @@ func Authenticate(cfg Config, r *http.Request) (Principal, error) {
 			name = cfg.DevName
 		}
 		return Principal{
-			Subject: claims.Subject,
+			Subject: claims.Sub,
 			Email:   email,
 			Name:    name,
 			Roles:   roles,
@@ -209,7 +244,7 @@ func Authenticate(cfg Config, r *http.Request) (Principal, error) {
 			Source:  ModeOIDC,
 		}, nil
 	case ModeBypass:
-		if !cfg.AllowInsecureDev {
+		if !cfg.DevMode {
 			return Principal{}, errAuth("bypass auth is disabled")
 		}
 		return Principal{
@@ -263,13 +298,6 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(h[len(p):])
 }
 
-func tokenEqual(got, want string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
-}
-
 type authError string
 
 func (e authError) Error() string { return string(e) }
@@ -281,15 +309,6 @@ func env(k, def string) string {
 		return v
 	}
 	return def
-}
-
-func envBool(k string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(k))) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
-	}
 }
 
 func splitCSV(s string) []string {
@@ -305,4 +324,10 @@ func splitCSV(s string) []string {
 		return []string{"reader"}
 	}
 	return out
+}
+
+func jsonSafe(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `'`)
+	return s
 }

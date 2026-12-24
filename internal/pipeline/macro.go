@@ -77,7 +77,7 @@ func (p *Pipeline) runMacro(ctx context.Context, id string, doc model.Document, 
 				return fmt.Errorf("宏观序列 %s 还没有 spreadsheet_id。先运行 go run ./cmd/sheetcreate -series %s", series.ID, series.ID)
 			}
 			if p.Sheets == nil {
-				return fmt.Errorf("Google 表格还没接上。先运行 go run ./cmd/doctor")
+				return fmt.Errorf("google 表格还没接上。先运行 go run ./cmd/doctor")
 			}
 			begun := time.Now()
 			n, err := p.Sheets.UpsertMacro(ctx, series.SpreadsheetID, rel)

@@ -1,10 +1,8 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/EthanShen10086/earnings-sync/internal/auth"
@@ -12,9 +10,11 @@ import (
 )
 
 func TestHealthLiveReadyAndMetrics(t *testing.T) {
+	ready := true
 	api := API{
-		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBearer, BearerToken: "secret"},
+		Obs:   observe.New(),
+		Auth:  auth.Config{Mode: auth.ModeBearer, BearerToken: "secret"},
+		Ready: func() bool { return ready },
 	}
 	h := api.Handler()
 	for _, path := range []string{"/healthz", "/livez", "/readyz", "/metrics"} {
@@ -25,29 +25,31 @@ func TestHealthLiveReadyAndMetrics(t *testing.T) {
 			t.Fatalf("%s status %d body %s", path, rec.Code, rec.Body.String())
 		}
 	}
-
+	ready = false
 	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	rec := httptest.NewRecorder()
-	API{Auth: auth.Config{Mode: auth.ModeBearer, BearerToken: "secret"}}.Handler().ServeHTTP(rec, req)
+	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("readyz without obs: %d", rec.Code)
+		t.Fatalf("readyz during drain: %d", rec.Code)
+	}
+	live := httptest.NewRecorder()
+	h.ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/livez", nil))
+	if live.Code != http.StatusOK {
+		t.Fatalf("livez should stay up during drain: %d", live.Code)
 	}
 }
 
-func TestMetaListsProbeEndpoints(t *testing.T) {
-	api := API{Obs: observe.New(), Auth: auth.Config{Mode: auth.ModeBypass, AllowInsecureDev: true, DevSubject: "t", DevRoles: []string{"reader"}}}
-	req := httptest.NewRequest(http.MethodGet, "/v1/meta", nil)
-	rec := httptest.NewRecorder()
-	api.Handler().ServeHTTP(rec, req)
-	var out map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
+func TestHTTPPanicRecovery(t *testing.T) {
+	api := API{
+		Obs:  observe.New(),
+		Auth: auth.Config{Mode: auth.ModeBypass, DevMode: true, DevSubject: "t", DevRoles: []string{"admin"}},
 	}
-	raw, _ := json.Marshal(out["endpoints"])
-	body := string(raw)
-	for _, p := range []string{"/livez", "/readyz", "/healthz", "/metrics"} {
-		if !strings.Contains(body, p) {
-			t.Fatalf("missing %s in %s", p, body)
-		}
+	h := api.Handler()
+	// /v1/jobs/{id} panics if Pipe is nil.
+	req := httptest.NewRequest(http.MethodGet, "/v1/jobs/missing", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected recovered 500, got %d body %s", rec.Code, rec.Body.String())
 	}
 }

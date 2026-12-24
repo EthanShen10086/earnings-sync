@@ -36,7 +36,7 @@ func TestFetchURL(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("total_revenue 114.48"))
 	}))
-	defer srv.Close()
+	defer func() { srv.Close() }()
 	doc, err := FetchURL(context.Background(), srv.Client(), srv.URL+"/report.txt", "earnings-sync-test")
 	if err != nil || !strings.Contains(doc.Text, "114.48") {
 		t.Fatalf("%v %s", err, doc.Text)
@@ -77,7 +77,7 @@ func TestLatestReport(t *testing.T) {
 		  }}
 		}`))
 	}))
-	defer srv.Close()
+	defer func() { srv.Close() }()
 	f, ok, err := LatestReport(context.Background(), srv.Client(), srv.URL, "0000320193", "earnings-sync-test", 9)
 	if err != nil || !ok || f.Form != "10-Q" {
 		t.Fatalf("%+v %v %v", f, ok, err)
@@ -134,7 +134,7 @@ func TestForeignIssuer6KAnd20F(t *testing.T) {
 	defer func() { ArchiveRoot = oldArchive }()
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	defer func() { srv.Close() }()
 	ArchiveRoot = srv.URL
 	mux.HandleFunc("/1737806/000173780626000010/index.json", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"directory":{"item":[

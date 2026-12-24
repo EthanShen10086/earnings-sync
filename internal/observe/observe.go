@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -15,6 +16,9 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
+	trpclog "trpc.group/trpc-go/trpc-go/log"
+
+	"github.com/EthanShen10086/earnings-sync/internal/redact"
 )
 
 // Obs holds the process-wide tracer, metrics, and logger.
@@ -37,7 +41,7 @@ func New() *Obs {
 	o := &Obs{
 		Registry: reg,
 		Tracer:   otel.Tracer("earnings-sync"),
-		Logger:   newLogger(),
+		Logger:   NewLogger(),
 		JobDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "earnings_job_duration_seconds",
 			Help:    "End-to-end ingest job duration.",
@@ -99,12 +103,40 @@ func (o *Obs) MetricsHandler() http.Handler {
 	return promhttp.HandlerFor(o.Registry, promhttp.HandlerOpts{})
 }
 
+// NewLogger returns structured JSON logging with secret redaction.
+func NewLogger() *slog.Logger {
+	h := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{ReplaceAttr: redactAttr})
+	return slog.New(h)
+}
+
+func redactAttr(_ []string, a slog.Attr) slog.Attr {
+	if redact.Key(a.Key) {
+		return slog.String(a.Key, redact.Placeholder())
+	}
+	if a.Value.Kind() == slog.KindString {
+		return slog.String(a.Key, redact.String(a.Value.String()))
+	}
+	return a
+}
+
+// InstallDefaultLogger sets slog and bridges process logs through trpc-go/log.
+func InstallDefaultLogger() {
+	logger := NewLogger()
+	slog.SetDefault(logger)
+	trpclog.SetLogger(trpclog.DefaultLogger)
+}
+
 func (o *Obs) WithContext(ctx context.Context) *slog.Logger {
 	sc := trace.SpanContextFromContext(ctx)
 	if !sc.IsValid() {
 		return o.Logger
 	}
 	return o.Logger.With("trace_id", sc.TraceID().String(), "span_id", sc.SpanID().String())
+}
+
+// InfoContext logs with trace_id when the span is valid.
+func (o *Obs) InfoContext(ctx context.Context, msg string, args ...any) {
+	o.WithContext(ctx).Info(msg, args...)
 }
 
 func (o *Obs) Start(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
