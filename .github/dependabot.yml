@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: gomod
     directory: "/"
     schedule:
-      interval: monthly
+      interval: semiannually
       open-pull-requests-limit: 3
     groups:
       go-minor-patch:
@@ -19,7 +19,7 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: monthly
+      interval: semiannually
       open-pull-requests-limit: 3
     groups:
       actions:
@@ -28,7 +28,7 @@ updates:
   - package-ecosystem: docker
     directory: "/"
     schedule:
-      interval: monthly
+      interval: semiannually
       open-pull-requests-limit: 3
     groups:
       docker:
