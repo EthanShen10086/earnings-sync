@@ -13,7 +13,7 @@ import (
 func TestMetaExposesStorage(t *testing.T) {
 	api := API{
 		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "t", DevRoles: []string{"reader"}},
+		Auth: auth.Config{Mode: auth.ModeBypass, DevMode: true, DevSubject: "t", DevRoles: []string{"reader"}},
 		Storage: StorageInfo{
 			WantMode:   "dual",
 			Mode:       "sheets-only",

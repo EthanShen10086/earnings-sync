@@ -67,7 +67,7 @@ ORDER BY updated_at DESC LIMIT $2`, q, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { rows.Close() }()
 	var hits []Hit
 	for rows.Next() {
 		var id, title, body string

@@ -301,7 +301,7 @@ ORDER BY ticker, fiscal_year, fiscal_quarter, line_item`, ticker)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []sheet.FactRow
 	for rows.Next() {
 		var r sheet.FactRow

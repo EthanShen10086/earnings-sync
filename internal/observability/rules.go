@@ -21,7 +21,7 @@ func LoadAlertRules(path string) ([]AlertRule, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var out []AlertRule
 	var cur *AlertRule
 	sc := bufio.NewScanner(f)
@@ -49,9 +49,6 @@ func LoadAlertRules(path string) ([]AlertRule, error) {
 			continue
 		}
 		// Next rule group item that is not alert ends current.
-		if strings.HasPrefix(trim, "- alert:") {
-			continue
-		}
 	}
 	if cur != nil {
 		out = append(out, *cur)

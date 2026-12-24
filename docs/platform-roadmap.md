@@ -34,7 +34,7 @@
 | i18n / 深浅色 | 部分 ✅ | web 中/英 + 深浅色骨架；未产品化文案平台 |
 | Redis 缓存 / 会话 | 部分 ✅ | `FEATURE_REDIS=1` 无 URL → **可运行** Memory（TTL/命中）；有 Redis → RESP；ingest 接线 `cache_hit`（PR runnable-stubs） |
 | MQ（轻量） | 部分 ✅ | `FEATURE_MQ` + Redis Streams（XADD + 同进程 Subscribe）/ NATS / memory 真投递（PR #9 + runnable-stubs） |
-| IAM / SSO | 部分 ✅ | `bypass`/`bearer`/`oidc`；OIDC 为 JWT 形 stub（校验 claims，不验签） |
+| IAM / SSO | ✅ | fail-closed：`AUTH_MODE` 必填；`bypass` 仅 `APP_ENV=development`；OIDC 走 JWKS 验签（RS256/ES256 + iss/aud/exp） |
 | 审计日志 / 安全搜索 | 部分 ✅ | flag on → 文件/PG **真写入/查询** + `/v1/audit` `/v1/search`（非 noop） |
 | 对象存储（开发桶） | 部分 ✅ | filesystem Put/Get 可跑 + MinIO compose；生产 S3 SDK 后续 |
 | CI/CD 深化 | 部分 | 已有 fmt/test；发布流水线、环境晋升后续 |

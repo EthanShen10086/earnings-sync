@@ -325,7 +325,7 @@ func (a API) slaList(w http.ResponseWriter, _ *http.Request) {
 }
 
 func readJSON(r *http.Request, dst any) error {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	if err := dec.Decode(dst); err != nil {
 		if err == io.EOF {

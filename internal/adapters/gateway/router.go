@@ -65,7 +65,7 @@ func (g *Gateway) Handler(next http.Handler) http.Handler {
 	if g == nil {
 		return next
 	}
-	base := g.Limiter.Middleware(next)
+	base := g.Middleware(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if route, ok := g.match(r.URL.Path); ok && route.Upstream != "" {
 			u, err := url.Parse(route.Upstream)

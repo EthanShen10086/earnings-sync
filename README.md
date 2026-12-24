@@ -17,7 +17,7 @@ go run ./cmd/doctor
 ## 导入一次
 
 ```bash
-go run ./cmd/server -conf trpc_go.yaml
+APP_ENV=development AUTH_MODE=bypass go run ./cmd/server -conf trpc_go.yaml
 curl -F ticker=AAPL -F file=@testdata/aapl_2026q4.csv http://127.0.0.1:8090/v1/ingest
 ```
 
@@ -84,7 +84,7 @@ make k8s-validate   # 校验 deploy/k8s（无真实集群也可）
 
 ## 鉴权占位（无密钥）
 
-默认 `AUTH_MODE=bypass`：每个受保护请求注入本地 Principal。公开 `GET /v1/meta`、`GET /v1/auth/providers`；受保护 `GET /v1/auth/me`、`GET /v1/facts`、`GET /v1/ops/alerts` 等。`bearer` / `oidc` 仅占位形状，见契约文档。
+进程默认拒绝启动，必须设置 `AUTH_MODE`。本地演示需要 `APP_ENV=development AUTH_MODE=bypass`：每个受保护请求注入本地 Principal。生产使用 `bearer` 或 `oidc`（JWKS 验签）。公开 `GET /v1/meta`、`GET /v1/auth/providers`、`/livez`、`/readyz`、`/healthz`、`/metrics`；受保护 `GET /v1/auth/me`、`GET /v1/facts`、`GET /v1/ops/alerts` 等。本地 `trpc_go.yaml` 监听 `127.0.0.1:8090`；容器镜像使用 `trpc_go.container.yaml` 绑定 `0.0.0.0`。
 
 ## AI 编排引擎
 
@@ -118,6 +118,6 @@ curl -H 'content-type: application/json' -d '{"job_id":"<id>","instruction":"画
 
 公司在 `configs/companies.yaml`。Apple 用现有表格。Alphabet、Tesla 走 SEC，要先建表并填 spreadsheet id。拼多多（PDD）是境外发行人，走 6-K 业绩公告 / 20-F，分部是在线营销与交易服务；建表后同样按季追加。SpaceX 没有公开 10-Q，只能手动传文件。Cursor 里让模型操作同一套工具时，启用 `.cursor/mcp.json` 的 `earnings-sync`，说明在 `skills/earnings-agent/SKILL.md`。
 
-HTTP 在 `:8090`（含 `GET /v1/facts?ticker=AAPL`）。pprof 在 `127.0.0.1:8091/debug/pprof/`。指标在 `/metrics`。要看 trace：`docker compose -f deploy/docker-compose.yml --profile observe up -d`，再把 `OTEL_EXPORTER_OTLP_ENDPOINT` 设为 `http://localhost:4318`。
+HTTP 默认在 `127.0.0.1:8090`（含 `GET /v1/facts?ticker=AAPL`）。pprof 在 `127.0.0.1:8091/debug/pprof/`。指标在 `/metrics`，存活 `/livez`，就绪 `/readyz`。要看 trace：`docker compose -f deploy/docker-compose.yml --profile observe up -d`，再把 `OTEL_EXPORTER_OTLP_ENDPOINT` 设为 `http://localhost:4318`。
 
 这次实际卡住的问题记在 [docs/questions-and-ux.md](docs/questions-and-ux.md)。

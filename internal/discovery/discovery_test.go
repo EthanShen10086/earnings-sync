@@ -44,7 +44,7 @@ func TestOpenNacosWithoutURLUsesMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reg.Close()
+	defer func() { _ = reg.Close() }()
 	if !st.Degraded || st.Backend != "nacos-memory" {
 		t.Fatalf("status=%+v", st)
 	}
@@ -63,7 +63,7 @@ func TestOpenConsulUnreachableDegrades(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reg.Close()
+	defer func() { _ = reg.Close() }()
 	if !st.Degraded {
 		t.Fatalf("expected degraded: %+v", st)
 	}

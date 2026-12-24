@@ -68,7 +68,7 @@ LIMIT $1`, limit)
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []*RunState
 	for rows.Next() {
 		st, err := scanRun(rows)
@@ -123,7 +123,7 @@ ORDER BY at ASC`, limit)
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []ProductEvent
 	for rows.Next() {
 		var ev ProductEvent

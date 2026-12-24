@@ -63,7 +63,7 @@ func FetchURL(ctx context.Context, client *http.Client, rawURL, userAgent string
 	if err != nil {
 		return model.Document{}, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var body []byte
 	if res.StatusCode == http.StatusForbidden && strings.Contains(rawURL, "sec.gov") {
 		body, err = secGet(ctx, rawURL, userAgent)
@@ -133,7 +133,7 @@ func xlsxText(body []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("xlsx: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var b strings.Builder
 	for _, name := range f.GetSheetList() {
 		rows, err := f.GetRows(name)

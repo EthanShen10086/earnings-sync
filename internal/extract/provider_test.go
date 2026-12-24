@@ -20,7 +20,7 @@ func TestHTTPProvider(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"ok\":true}"}}],"usage":{"total_tokens":12}}`))
 	}))
-	defer srv.Close()
+	defer func() { srv.Close() }()
 	p := HTTPProvider{BaseURL: srv.URL, APIKey: "test-key", Model: "deepseek-chat", Client: srv.Client()}
 	text, usage, err := p.Complete(context.Background(), "sys", "user")
 	if err != nil || !strings.Contains(text, "ok") || usage.Total != 12 {
