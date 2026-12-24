@@ -50,7 +50,93 @@ export function createClient(opts = {}) {
     return data;
   }
 
+  function token() {
+    return typeof opts.getToken === "function" ? opts.getToken() : "";
+  }
+
+  /**
+   * Upload an earnings file via multipart POST /v1/ingest.
+   * Uses XMLHttpRequest when available so callers get upload progress.
+   * Resolves with the parsed body for 2xx and for 422 (job failed, body carries job.error).
+   * @param {{ ticker?: string, series?: string, file: Blob, filename?: string, dryRun?: boolean, onProgress?: (ratio: number) => void }} input
+   */
+  function ingestFile(input) {
+    const form = new FormData();
+    if (input.ticker) form.append("ticker", String(input.ticker).toUpperCase());
+    if (input.series) form.append("series", String(input.series).toUpperCase());
+    if (input.dryRun) form.append("dry_run", "true");
+    const name = input.filename || (input.file && input.file.name) || "upload";
+    form.append("file", input.file, name);
+    const url = base() + "/v1/ingest";
+
+    const settle = (resolve, reject, status, statusText, text) => {
+      let data = null;
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { raw: text };
+        }
+      }
+      if ((status >= 200 && status < 300) || status === 422) {
+        resolve({ status, ...(data || {}) });
+        return;
+      }
+      const err = new Error((data && data.error) || statusText || String(status));
+      err.status = status;
+      err.body = data;
+      reject(err);
+    };
+
+    const XHR = opts.XMLHttpRequest || globalThis.XMLHttpRequest;
+    if (typeof XHR === "function") {
+      return new Promise((resolve, reject) => {
+        const xhr = new XHR();
+        xhr.open("POST", url, true);
+        xhr.setRequestHeader("Accept", "application/json");
+        const tok = token();
+        if (tok) xhr.setRequestHeader("Authorization", "Bearer " + tok);
+        if (xhr.upload && typeof input.onProgress === "function") {
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable && e.total > 0) input.onProgress(e.loaded / e.total);
+          };
+        }
+        xhr.onload = () => settle(resolve, reject, xhr.status, xhr.statusText, xhr.responseText);
+        xhr.onerror = () => {
+          const err = new Error("network error");
+          err.status = 0;
+          reject(err);
+        };
+        xhr.send(form);
+      });
+    }
+    return fetchImpl(url, { method: "POST", headers: headers(), body: form }).then(
+      async (res) =>
+        new Promise((resolve, reject) => {
+          res.text().then((text) => settle(resolve, reject, res.status, res.statusText, text), reject);
+        }),
+    );
+  }
+
+  /**
+   * Trigger a manual sync from configured public sources (POST /v1/watch).
+   * Sent as text/plain JSON so browsers treat it as a CORS "simple" request when no token is set.
+   * @param {{ ticker?: string, dryRun?: boolean }} input
+   */
+  function sync(input = {}) {
+    return request("/v1/watch", {
+      method: "POST",
+      headers: headers({ "Content-Type": "text/plain;charset=UTF-8" }),
+      body: JSON.stringify({
+        ticker: String(input.ticker || "").toUpperCase(),
+        dry_run: !!input.dryRun,
+      }),
+    });
+  }
+
   return {
+    ingestFile,
+    sync,
     baseURL: base,
     meta: () => request("/v1/meta", { headers: headers() }),
     authMe: () => request("/v1/auth/me", { headers: headers() }),
