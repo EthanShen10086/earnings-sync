@@ -173,7 +173,7 @@ func (p *Pipeline) runScripted(ctx context.Context, company config.Company, doc 
 				return fmt.Errorf("ticker %s has no spreadsheet_id", company.Ticker)
 			}
 			if p.Sheets == nil {
-				return fmt.Errorf("Google 表格还没接上。先运行 go run ./cmd/doctor")
+				return fmt.Errorf("google 表格还没接上。先运行 go run ./cmd/doctor")
 			}
 			begun := time.Now()
 			n, err := p.Sheets.Upsert(ctx, company.SpreadsheetID, *j.Extraction)
@@ -266,7 +266,7 @@ func (p *Pipeline) runPrepared(ctx context.Context, company config.Company, doc 
 				return fmt.Errorf("ticker %s has no spreadsheet_id", company.Ticker)
 			}
 			if p.Sheets == nil {
-				return fmt.Errorf("Google 表格还没接上。先运行 go run ./cmd/doctor")
+				return fmt.Errorf("google 表格还没接上。先运行 go run ./cmd/doctor")
 			}
 			begun := time.Now()
 			n, err := p.Sheets.UpsertAll(ctx, company.SpreadsheetID, periods)
@@ -405,7 +405,7 @@ func (p *Pipeline) Apply(ctx context.Context, jobID, instruction string, rules b
 	}
 	company, _ := p.Companies.Get(j.Ticker)
 	if company.SpreadsheetID == "" || p.Sheets == nil {
-		return specs, fmt.Errorf("Google 表格还没接上。先运行 go run ./cmd/doctor")
+		return specs, fmt.Errorf("google 表格还没接上。先运行 go run ./cmd/doctor")
 	}
 	if g := sheet.AsGoogle(p.Sheets); g != nil {
 		_, err = g.ApplyCompanyCharts(ctx, company.SpreadsheetID, specs, company.Segments, company.UsesMappedLayout())

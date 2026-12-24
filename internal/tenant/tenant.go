@@ -130,7 +130,7 @@ func (r *Registry) Resolve(req *http.Request) (Tenant, error) {
 func (r *Registry) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// Skip public probes.
-		if req.URL.Path == "/healthz" || req.URL.Path == "/metrics" || req.URL.Path == "/v1/meta" {
+		if req.URL.Path == "/healthz" || req.URL.Path == "/livez" || req.URL.Path == "/readyz" || req.URL.Path == "/metrics" || req.URL.Path == "/v1/meta" {
 			next.ServeHTTP(w, req)
 			return
 		}

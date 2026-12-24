@@ -1,0 +1,12 @@
+title = "earnings-sync"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixture and documentation placeholders"
+paths = [
+  '''testdata/.*''',
+  '''docs/.*''',
+  '''\.env\.example''',
+]

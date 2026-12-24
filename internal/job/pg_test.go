@@ -28,7 +28,7 @@ func TestPGStoreIdempotentAcrossOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pg.Close()
+	defer func() { _ = pg.Close() }()
 	pg.MigrationsDir = mig
 	if err := pg.Migrate(ctx); err != nil {
 		t.Fatal(err)

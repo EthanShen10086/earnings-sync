@@ -42,7 +42,7 @@ func TestOpenAutoFallsBackToFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	defer func() { _ = cleanup() }()
 	if _, ok := store.(*FileStore); !ok {
 		t.Fatalf("expected FileStore, got %T", store)
 	}

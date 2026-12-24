@@ -85,32 +85,32 @@ type Bundle struct {
 // FromEnv loads flags and dependency placeholders from the process environment.
 func FromEnv() (Flags, Deps) {
 	return Flags{
-			Redis:         parseWant(os.Getenv("FEATURE_REDIS"), WantOff),
-			MQ:            parseWant(os.Getenv("FEATURE_MQ"), WantOff),
-			Kafka:         parseWant(os.Getenv("FEATURE_KAFKA"), WantOff),
-			ObjectStorage: parseWant(os.Getenv("FEATURE_OBJECT_STORAGE"), WantOff),
-			Audit:         parseWant(os.Getenv("FEATURE_AUDIT"), WantOff),
-			Search:        parseWant(os.Getenv("FEATURE_SEARCH"), WantOff),
-			Discovery:     parseWant(os.Getenv("FEATURE_DISCOVERY"), WantOff),
-			ELK:           parseWant(firstEnv("FEATURE_ELK", "FEATURE_LOG_SHIPPER"), WantOff),
-			Notify:        parseWant(os.Getenv("FEATURE_NOTIFY"), WantAuto),
-			LLM:           parseWant(os.Getenv("FEATURE_LLM"), WantAuto),
-			SheetsGoogle:  parseWant(os.Getenv("FEATURE_SHEETS_GOOGLE"), WantAuto),
-			OTelExport:    parseWant(os.Getenv("FEATURE_OTEL"), WantAuto),
-		}, Deps{
-			RedisURL:         strings.TrimSpace(os.Getenv("REDIS_URL")),
-			MQURL:            strings.TrimSpace(firstEnv("MQ_URL", "AMQP_URL")),
-			KafkaBrokers:     strings.TrimSpace(os.Getenv("KAFKA_BROKERS")),
-			ObjectEndpoint:   strings.TrimSpace(firstEnv("OBJECT_STORAGE_ENDPOINT", "S3_ENDPOINT")),
-			ObjectBucket:     strings.TrimSpace(firstEnv("OBJECT_STORAGE_BUCKET", "S3_BUCKET")),
-			DiscoveryURL:     strings.TrimSpace(firstEnv("DISCOVERY_URL", "NACOS_ADDR", "CONSUL_HTTP_ADDR", "EUREKA_URL")),
-			Elasticsearch:    strings.TrimSpace(firstEnv("ELASTICSEARCH_URL", "ES_URL")),
-			FeishuWebhook:    strings.TrimSpace(os.Getenv("FEISHU_WEBHOOK_URL")),
-			ModelAPIKey:      strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")),
-			GoogleCreds:      strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")),
-			GoogleOAuthToken: strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_TOKEN")),
-			OTLPEndpoint:     strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")),
-		}
+		Redis:         parseWant(os.Getenv("FEATURE_REDIS"), WantOff),
+		MQ:            parseWant(os.Getenv("FEATURE_MQ"), WantOff),
+		Kafka:         parseWant(os.Getenv("FEATURE_KAFKA"), WantOff),
+		ObjectStorage: parseWant(os.Getenv("FEATURE_OBJECT_STORAGE"), WantOff),
+		Audit:         parseWant(os.Getenv("FEATURE_AUDIT"), WantOff),
+		Search:        parseWant(os.Getenv("FEATURE_SEARCH"), WantOff),
+		Discovery:     parseWant(os.Getenv("FEATURE_DISCOVERY"), WantOff),
+		ELK:           parseWant(firstEnv("FEATURE_ELK", "FEATURE_LOG_SHIPPER"), WantOff),
+		Notify:        parseWant(os.Getenv("FEATURE_NOTIFY"), WantAuto),
+		LLM:           parseWant(os.Getenv("FEATURE_LLM"), WantAuto),
+		SheetsGoogle:  parseWant(os.Getenv("FEATURE_SHEETS_GOOGLE"), WantAuto),
+		OTelExport:    parseWant(os.Getenv("FEATURE_OTEL"), WantAuto),
+	}, Deps{
+		RedisURL:         strings.TrimSpace(os.Getenv("REDIS_URL")),
+		MQURL:            strings.TrimSpace(firstEnv("MQ_URL", "AMQP_URL")),
+		KafkaBrokers:     strings.TrimSpace(os.Getenv("KAFKA_BROKERS")),
+		ObjectEndpoint:   strings.TrimSpace(firstEnv("OBJECT_STORAGE_ENDPOINT", "S3_ENDPOINT")),
+		ObjectBucket:     strings.TrimSpace(firstEnv("OBJECT_STORAGE_BUCKET", "S3_BUCKET")),
+		DiscoveryURL:     strings.TrimSpace(firstEnv("DISCOVERY_URL", "NACOS_ADDR", "CONSUL_HTTP_ADDR", "EUREKA_URL")),
+		Elasticsearch:    strings.TrimSpace(firstEnv("ELASTICSEARCH_URL", "ES_URL")),
+		FeishuWebhook:    strings.TrimSpace(os.Getenv("FEISHU_WEBHOOK_URL")),
+		ModelAPIKey:      strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")),
+		GoogleCreds:      strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")),
+		GoogleOAuthToken: strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_TOKEN")),
+		OTLPEndpoint:     strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")),
+	}
 }
 
 // Resolve builds stubs or live adapters according to flags and dependency availability.

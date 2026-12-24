@@ -86,10 +86,6 @@ type tmplChart struct {
 	SeriesCols []int64
 }
 
-func refFor(item string, columns map[string]string) (cellRef, bool) {
-	return locate(item, model.Extraction{Columns: columns})
-}
-
 // locate picks the yellow cell for a fact. Mapped companies never fall through to Apple's columns.
 func locate(item string, ex model.Extraction) (cellRef, bool) {
 	if ex.MappedOnly {

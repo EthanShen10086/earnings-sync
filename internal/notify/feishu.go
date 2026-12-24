@@ -111,7 +111,7 @@ func (f Feishu) Send(ctx context.Context, msg Message) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	if res.StatusCode >= 300 {
 		return fmt.Errorf("飞书 HTTP %s：%s", res.Status, trim(raw))

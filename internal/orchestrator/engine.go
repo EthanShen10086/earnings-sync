@@ -177,7 +177,6 @@ func (e *Engine) Run(ctx context.Context, def FlowDefinition, opts RunOptions) (
 				if ns.Status == StatusPending || ns.Status == StatusReady {
 					ns.Status = StatusFailed
 					ns.Error = "依赖未满足，无法调度"
-					failedStop = true
 				}
 			}
 			mu.Unlock()

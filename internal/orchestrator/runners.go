@@ -54,7 +54,7 @@ func (conditionRunner) Execute(_ context.Context, node Node, input any) (NodeRes
 	if falseLabel == "" {
 		falseLabel = "false"
 	}
-	var actual any = input
+	actual := input
 	if m, ok := input.(map[string]any); ok {
 		if v, exists := m["value"]; exists {
 			actual = v

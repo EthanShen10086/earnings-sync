@@ -41,8 +41,7 @@ func TestOpenDegradesWithoutBackends(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open should not fail when degraded: %v", err)
 	}
-	defer stack.Close()
-
+	defer func() { _ = stack.Close() }()
 	if !stack.Degraded() {
 		t.Fatalf("expected degraded stack, status=%+v", stack.Status)
 	}
@@ -177,7 +176,7 @@ func TestOpenUnconfiguredMinimumPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stack.Close()
+	defer func() { _ = stack.Close() }()
 	if stack.Degraded() {
 		t.Fatalf("unconfigured should not count as degraded dial failure: %+v", stack.Status)
 	}

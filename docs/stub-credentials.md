@@ -9,7 +9,7 @@ cp .env.example .env
 # 不填 DEEPSEEK / FEISHU / GOOGLE / DATABASE_URL
 make test
 # 或
-make run   # HTTP :8090
+make run   # HTTP 127.0.0.1:8090（Makefile 默认 APP_ENV=development AUTH_MODE=bypass）
 # 另开终端
 cd apps/web && python3 -m http.server 5173 --bind 127.0.0.1
 ```
@@ -18,7 +18,7 @@ cd apps/web && python3 -m http.server 5173 --bind 127.0.0.1
 
 1. `POST /v1/ingest` 上传 `testdata/aapl_2026q4.csv`（`dry_run=true` 亦可）→ job 成功。
 2. `STORAGE_MODE=sheets-only` 且无 Google 凭证 → Sheets 侧为 **Memory**，写入可 `GET /v1/facts?ticker=AAPL` 读回。
-3. `AUTH_MODE=bypass`（默认）→ `GET /v1/auth/me` 返回合成 principal。
+3. `APP_ENV=development AUTH_MODE=bypass` → `GET /v1/auth/me` 返回合成 principal。未设置 `AUTH_MODE` 时进程拒绝启动。
 
 ## 高级能力全开（仍无真实密钥）
 
@@ -37,8 +37,9 @@ FEATURE_LLM=1          # 无 DEEPSEEK_API_KEY → stub-llm
 FEATURE_NOTIFY=1       # 无 FEISHU_WEBHOOK_URL → memory notifier
 FEATURE_SHEETS_GOOGLE=auto
 AUTH_MODE=oidc
-AUTH_OIDC_ISSUER=https://issuer.local
+AUTH_OIDC_ISSUER=https://issuer.example
 AUTH_OIDC_AUDIENCE=earnings-sync
+AUTH_OIDC_JWKS_URL=https://issuer.example/jwks.json
 # 下面仍可留空：REDIS_URL / MQ_URL / KAFKA_BROKERS / OBJECT_STORAGE_* / DATABASE_URL / DISCOVERY_URL / ELASTICSEARCH_URL
 OBJECT_STORE_DIR=data/objects
 AUDIT_LOG_PATH=data/audit.jsonl
@@ -50,12 +51,11 @@ RATE_LIMIT_RPS=50
 RATE_LIMIT_BURST=20
 ```
 
-OIDC stub token（JWT 形，不验签，只校验 claims）：
+OIDC 需要 IdP 签发的 JWT，进程用 JWKS 验签（RS256/ES256）并校验 `iss`/`aud`/`exp`。`alg=none` 或篡改签名会被拒绝。
 
 ```text
-# 用任意脚本或测试里的 auth.MintStubOIDCToken 生成
-Authorization: Bearer <header.payload.sig>
-# payload 至少含 sub；若设置了 AUTH_OIDC_ISSUER / AUDIENCE 则 iss/aud 必须匹配
+Authorization: Bearer <signed JWT>
+# 必填 AUTH_OIDC_ISSUER 与 AUTH_OIDC_AUDIENCE；JWKS 来自 AUTH_OIDC_JWKS_URL 或 discovery
 ```
 
 验收（`GET /v1/platform/status` 可见 active=true）：
@@ -73,7 +73,7 @@ Authorization: Bearer <header.payload.sig>
 | LLM | `extract.StubProvider` 返回可解码 JSON |
 | Notify | `notify.Memory` 记录 Send |
 | Gateway | token-bucket + 路由表；`allowed/rejected` 计数 |
-| OIDC | JWT 形 Bearer → Principal |
+| OIDC | 已签名 JWT（JWKS 验签）→ Principal |
 | Prometheus rules | `deploy/alert-rules.yml` 可加载进 compose Prometheus + `/v1/ops/alerts` |
 
 关高级能力（`FEATURE_*=0`）→ 对应路径回 noop / 跳过副作用，最小 ingest→store→query 仍可用。

@@ -17,7 +17,7 @@ func TestBuildStoreSheetsOnlyMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	defer func() { _ = cleanup() }()
 	mem, ok := store.(*sheet.Memory)
 	if !ok {
 		t.Fatalf("got %T", store)
@@ -44,7 +44,7 @@ func TestBuildStoreDualWithoutDatabaseDegrades(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer built.Cleanup()
+	defer func() { _ = built.Cleanup() }()
 	if built.Mode != sheet.ModeSheetsOnly {
 		t.Fatalf("effective mode=%s want sheets-only", built.Mode)
 	}
@@ -76,7 +76,7 @@ func TestBuildStoreSheetsFlagOffSkipsGoogle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer built.Cleanup()
+	defer func() { _ = built.Cleanup() }()
 	if built.SheetsKind != "memory" {
 		t.Fatalf("expected memory when FEATURE_SHEETS_GOOGLE=off, got %s", built.SheetsKind)
 	}
