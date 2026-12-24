@@ -355,7 +355,7 @@ func LoadSettings() Settings {
 		LogShipperPath:    env("LOG_SHIPPER_PATH", "data/logs/app.jsonl"),
 		ElasticsearchURL:  firstNonEmpty(os.Getenv("ELASTICSEARCH_URL"), os.Getenv("ES_URL")),
 		AlertRulesPath:    env("ALERT_RULES_PATH", "deploy/alert-rules.yml"),
-		AuthMode:          env("AUTH_MODE", "bypass"),
+		AuthMode:          env("AUTH_MODE", ""),
 		AuthBearerToken:   os.Getenv("AUTH_BEARER_TOKEN"),
 	}
 }
@@ -375,7 +375,7 @@ func LoadDotEnv(path string) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())

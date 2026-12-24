@@ -84,7 +84,7 @@ func (s *FileStore) Create(ticker, hash, locator, source string, dry bool) *mode
 		UpdatedAt: now,
 	}
 	s.jobs[j.ID] = j
-	s.persist()
+	_ = s.persist()
 	return clone(j)
 }
 

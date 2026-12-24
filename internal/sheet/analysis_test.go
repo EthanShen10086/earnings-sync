@@ -1,6 +1,7 @@
 package sheet
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 func TestSegmentColumnOverride(t *testing.T) {
 	m := &Memory{}
 	n := 45.98
-	_, err := m.Upsert(nil, "x", model.Extraction{
+	_, err := m.Upsert(context.Background(), "x", model.Extraction{
 		Facts:   []model.Fact{{LineItem: "aws_revenue", Value: &n}},
 		Columns: map[string]string{"aws_revenue": "F"},
 	})

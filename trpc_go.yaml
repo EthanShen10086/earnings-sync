@@ -6,6 +6,7 @@ server:
   app: earnings
   server: sync
   filter:
+    - recovery
     - opentelemetry
   admin:
     ip: 127.0.0.1
@@ -14,7 +15,9 @@ server:
     write_timeout: 60000
   service:
     - name: trpc.earnings.sync.HTTP
-      ip: 0.0.0.0
+      # Local default: loopback only. Containers/K8s should use
+      # trpc_go.container.yaml (0.0.0.0) behind a network policy.
+      ip: 127.0.0.1
       port: 8090
       network: tcp
       protocol: http_no_protocol

@@ -1,7 +1,7 @@
 .PHONY: test fmt fmt-check run tidy doctor live hooks orchestrate orchestrate-live orchestrate-check pg-up pg-test web infra-up observe-up elk-up k8s-validate docker-build monorepo-check mobile-swift-test mobile-ios mobile-android
 
 test:
-	go test ./...
+	go test -race ./...
 
 k8s-validate:
 	chmod +x deploy/k8s/validate.sh
@@ -89,7 +89,7 @@ tidy:
 	go mod tidy
 
 run:
-	go run ./cmd/server -conf trpc_go.yaml
+	APP_ENV=$${APP_ENV:-development} AUTH_MODE=$${AUTH_MODE:-bypass} go run ./cmd/server -conf trpc_go.yaml
 
 doctor:
 	go run ./cmd/doctor

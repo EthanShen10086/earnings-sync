@@ -103,7 +103,7 @@ func SupplementCash(ctx context.Context, client *http.Client, cik, userAgent str
 		if err != nil {
 			return nil, err
 		}
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 		if err != nil {
 			return nil, err

@@ -118,7 +118,7 @@ func LoginOAuth(ctx context.Context, clientFile, tokenFile string) error {
 	if err != nil {
 		return err
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	port := ln.Addr().(*net.TCPAddr).Port
 	cfg.RedirectURL = fmt.Sprintf("http://127.0.0.1:%d/oauth2/callback", port)
 
@@ -128,17 +128,17 @@ func LoginOAuth(ctx context.Context, clientFile, tokenFile string) error {
 	mux.HandleFunc("/oauth2/callback", func(w http.ResponseWriter, r *http.Request) {
 		if errMsg := r.URL.Query().Get("error"); errMsg != "" {
 			errCh <- fmt.Errorf("oauth error: %s", errMsg)
-			fmt.Fprint(w, "授权失败，可以关闭此窗口。")
+			_, _ = fmt.Fprint(w, "授权失败，可以关闭此窗口。")
 			return
 		}
 		code := r.URL.Query().Get("code")
 		if code == "" {
 			errCh <- fmt.Errorf("oauth callback missing code")
-			fmt.Fprint(w, "授权失败：没有 code。")
+			_, _ = fmt.Fprint(w, "授权失败：没有 code。")
 			return
 		}
 		codeCh <- code
-		fmt.Fprint(w, "授权成功，可以关闭此窗口并回到终端。")
+		_, _ = fmt.Fprint(w, "授权成功，可以关闭此窗口并回到终端。")
 	})
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()

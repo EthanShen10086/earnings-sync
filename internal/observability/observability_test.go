@@ -16,14 +16,13 @@ import (
 func TestShipperFileAndESStub(t *testing.T) {
 	dir := t.TempDir()
 	es := httptest.NewServer(observability.ESStubHandler())
-	defer es.Close()
-
+	defer func() { es.Close() }()
 	path := filepath.Join(dir, "app.jsonl")
 	ship, st, err := observability.OpenShipper(path, es.URL, "earnings-sync", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ship.Close()
+	defer func() { _ = ship.Close() }()
 	if st.Backend != "file+es" {
 		t.Fatalf("status=%+v", st)
 	}
@@ -50,7 +49,7 @@ func TestShipperFileAndESStub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var count struct {
 		Count int `json:"count"`
 	}
@@ -71,7 +70,7 @@ func TestShipperFileOnlyWhenNoES(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ship.Close()
+	defer func() { _ = ship.Close() }()
 	if st.Degraded || st.Backend != "file" {
 		t.Fatalf("%+v", st)
 	}

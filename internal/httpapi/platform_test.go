@@ -51,8 +51,7 @@ func TestIngestRunsPlatformSideEffectsWithStubs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stack.Close()
-
+	defer func() { _ = stack.Close() }()
 	feat := features.Resolve(features.Flags{
 		Redis:         features.WantOn,
 		MQ:            features.WantOn,
@@ -78,7 +77,7 @@ func TestIngestRunsPlatformSideEffectsWithStubs(t *testing.T) {
 	memSheets := &sheet.Memory{}
 	api := API{
 		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "tester", DevRoles: []string{"admin"}},
+		Auth: auth.Config{Mode: auth.ModeBypass, DevMode: true, DevSubject: "tester", DevRoles: []string{"admin"}},
 		Pipe: &pipeline.Pipeline{
 			Companies: reg,
 			Jobs:      store,
@@ -184,7 +183,7 @@ func TestIngestRunsPlatformSideEffectsWithStubs(t *testing.T) {
 func TestPlatformInactiveWhenFlagsOff(t *testing.T) {
 	api := API{
 		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "t", DevRoles: []string{"admin"}},
+		Auth: auth.Config{Mode: auth.ModeBypass, DevMode: true, DevSubject: "t", DevRoles: []string{"admin"}},
 		Feat: features.Resolve(features.Flags{}, features.Deps{}),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/v1/search?q=x", nil)

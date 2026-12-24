@@ -46,7 +46,7 @@ func (f *File) reload() error {
 		}
 		return err
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -79,7 +79,7 @@ func (f *File) Publish(ctx context.Context, topic, key string, payload []byte) e
 	if err != nil {
 		return err
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	enc := json.NewEncoder(fh)
 	return enc.Encode(last)
 }

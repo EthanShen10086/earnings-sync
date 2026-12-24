@@ -75,7 +75,7 @@ func (p *PostgresLogger) List(ctx context.Context, limit int) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { rows.Close() }()
 	var out []Event
 	for rows.Next() {
 		var e Event

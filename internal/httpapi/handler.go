@@ -13,6 +13,8 @@ import (
 	"github.com/EthanShen10086/earnings-sync/internal/model"
 	"github.com/EthanShen10086/earnings-sync/internal/observe"
 	"github.com/EthanShen10086/earnings-sync/internal/pipeline"
+	"github.com/EthanShen10086/earnings-sync/internal/redact"
+	"github.com/EthanShen10086/earnings-sync/internal/safego"
 	"github.com/EthanShen10086/earnings-sync/internal/sheet"
 )
 
@@ -40,12 +42,15 @@ type API struct {
 	Feat       features.Bundle // feature flags; gates platform side-effects
 	Commercial Commercial      // ORM/tenant/canary/HITL/lakehouse/SLA stubs
 	Storage    StorageInfo     // Sheets + PG coexistence snapshot
+	Ready      func() bool     // optional readiness probe; nil means ready
 }
 
 func (a API) Handler() http.Handler {
 	a.EnsureCommercial()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.healthz)
+	mux.HandleFunc("GET /livez", a.livez)
+	mux.HandleFunc("GET /readyz", a.readyz)
 	mux.Handle("GET /metrics", a.Obs.MetricsHandler())
 	mux.HandleFunc("GET /v1/meta", a.meta)
 	mux.HandleFunc("GET /v1/auth/me", a.authMe)
@@ -76,10 +81,26 @@ func (a API) Handler() http.Handler {
 	if a.Infra != nil && a.Infra.Gateway != nil {
 		h = a.Infra.Gateway.Handler(h)
 	}
-	return h
+	return safego.HTTP(h)
 }
 
-func (a API) healthz(w http.ResponseWriter, _ *http.Request) {
+func (a API) livez(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
+func (a API) readyz(w http.ResponseWriter, _ *http.Request) {
+	if a.Ready != nil && !a.Ready() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
+func (a API) healthz(w http.ResponseWriter, r *http.Request) {
+	if a.Ready != nil && !a.Ready() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready"})
+		return
+	}
 	body := map[string]any{"status": "ok"}
 	if a.Infra != nil {
 		body["infra"] = a.Infra.Status
@@ -112,6 +133,8 @@ func (a API) meta(w http.ResponseWriter, r *http.Request) {
 		},
 		"endpoints": []map[string]string{
 			{"method": "GET", "path": "/healthz", "auth": "public"},
+			{"method": "GET", "path": "/livez", "auth": "public"},
+			{"method": "GET", "path": "/readyz", "auth": "public"},
 			{"method": "GET", "path": "/metrics", "auth": "public"},
 			{"method": "GET", "path": "/v1/meta", "auth": "public"},
 			{"method": "GET", "path": "/v1/auth/providers", "auth": "public"},
@@ -133,7 +156,7 @@ func (a API) meta(w http.ResponseWriter, r *http.Request) {
 			"ingest_write":    true,
 			"auth_bypass":     cfg.Mode == auth.ModeBypass,
 			"auth_bearer":     cfg.Mode == auth.ModeBearer,
-			"auth_oidc_stub":  cfg.Mode == auth.ModeOIDC,
+			"auth_oidc":       cfg.Mode == auth.ModeOIDC,
 			"ops_alerts_stub": true,
 			"otel_optional":   true,
 			"search":          a.featActive("search"),
@@ -359,7 +382,7 @@ func readIngest(r *http.Request) (pipeline.Request, error) {
 		}
 		file, hdr, err := r.FormFile("file")
 		if err == nil {
-			defer file.Close()
+			defer func() { _ = file.Close() }()
 			req.Body, err = io.ReadAll(io.LimitReader(file, 20<<20))
 			if err != nil {
 				return pipeline.Request{}, err
@@ -390,12 +413,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, map[string]string{"error": redact.String(err.Error())})
 }
 
 func errString(err error) string {
 	if err == nil {
 		return ""
 	}
-	return err.Error()
+	return redact.String(err.Error())
 }

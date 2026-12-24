@@ -21,6 +21,7 @@ make test    # 必须绿
 ## 手跑（C：推荐演示）
 
 ```bash
+export APP_ENV=development
 export AUTH_MODE=bypass
 export STORAGE_MODE=dual
 export DATABASE_URL='postgres://earnings:earnings@127.0.0.1:5432/earnings?sslmode=disable'

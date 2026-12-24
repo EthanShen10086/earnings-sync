@@ -1,0 +1,18 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  exclusions:
+    generated: lax
+    paths:
+      - packages
+      - apps
+    rules:
+      # google.golang.org/api still documents this helper; both File and JSON
+      # variants are marked deprecated in recent module versions.
+      - linters: [staticcheck]
+        text: "SA1019: google.golang.org/api/option.WithCredentialsFile"

@@ -16,7 +16,7 @@ func TestFeishuWebhook(t *testing.T) {
 		got = string(b)
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	defer func() { srv.Close() }()
 	err := (Feishu{Webhook: srv.URL, Client: srv.Client()}).Send(context.Background(), Message{
 		Ticker: "AAPL", Period: "2026Q4", Takeaway: []string{"服务增速高于硬件"},
 	})

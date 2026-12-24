@@ -6,7 +6,7 @@ Apply-able skeletons for Deployment / Service / HPA / canary. **Not** a producti
 | --- | --- |
 | `namespace.yaml` | `earnings-sync` namespace |
 | `configmap.yaml` | Non-secret env (`STORAGE_MODE`, flags) |
-| `deployment.yaml` | Stable Deployment (`slot: blue`) + `/healthz` probes |
+| `deployment.yaml` | Stable Deployment (`slot: blue`) + `/livez` `/readyz` probes |
 | `canary-deployment.yaml` | Canary Deployment (`slot: canary`) |
 | `service.yaml` | ClusterIP; flip `slot` for cutover |
 | `hpa.yaml` | CPU HPA (needs metrics-server) |

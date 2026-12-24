@@ -14,7 +14,7 @@ import (
 func TestCommercialStateMachinesHTTP(t *testing.T) {
 	api := API{
 		Obs:  observe.New(),
-		Auth: auth.Config{Mode: auth.ModeBypass, DevSubject: "ops", DevRoles: []string{"admin"}},
+		Auth: auth.Config{Mode: auth.ModeBypass, DevMode: true, DevSubject: "ops", DevRoles: []string{"admin"}},
 	}
 	h := api.Handler()
 

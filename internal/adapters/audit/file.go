@@ -47,7 +47,7 @@ func (f *FileLogger) Append(_ context.Context, e Event) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	_, err = file.Write(append(b, '\n'))
 	return err
 }
@@ -65,7 +65,7 @@ func (f *FileLogger) List(_ context.Context, limit int) ([]Event, error) {
 		}
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	var all []Event
 	sc := bufio.NewScanner(file)
 	for sc.Scan() {

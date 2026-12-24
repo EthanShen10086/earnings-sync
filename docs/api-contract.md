@@ -2,17 +2,18 @@
 
 契约版本：`2026-11-22.1`（响应头 `X-API-Version`，以及 `GET /v1/meta`）。商用控制面见 [commercial-ops.md](commercial-ops.md)。
 
-服务入口仍是仓库根目录 `cmd/server`（monorepo 边界说明见 `apps/api` / [`docs/monorepo.md`](./monorepo.md)）。无真实 Google/LLM/IdP 密钥时可演示：`AUTH_MODE=bypass` + Memory/PG 读回。
+服务入口仍是仓库根目录 `cmd/server`（monorepo 边界说明见 `apps/api` / [`docs/monorepo.md`](./monorepo.md)）。无真实 Google/LLM 密钥时可演示：`APP_ENV=development AUTH_MODE=bypass` + Memory/PG 读回。进程在未设置 `AUTH_MODE` 时拒绝启动。
 
 ## 鉴权（IAM / SSO）
 
 | `AUTH_MODE` | 行为 |
 | --- | --- |
-| `bypass`（默认） | 每个受保护请求注入本地 `Principal`（`AUTH_DEV_*`） |
+| （未设置） | 启动失败（fail-closed） |
+| `bypass` | 仅当 `APP_ENV=development`：每个受保护请求注入本地 `Principal`（`AUTH_DEV_*`） |
 | `bearer` | 需要 `Authorization: Bearer <AUTH_BEARER_TOKEN>` |
-| `oidc` | JWT 形 stub：校验 `sub`/`iss`/`aud`（不验签）；无真实 JWKS 也可跑通，见 [stub-credentials.md](stub-credentials.md) |
+| `oidc` | 校验 JWKS 签名（RS256/ES256）以及 `sub`/`iss`/`aud`/`exp`；拒绝未签名或篡改 token |
 
-公开路径（不鉴权）：`/healthz`、`/metrics`、`/v1/meta`、`/v1/auth/providers`、所有 `OPTIONS`。
+公开路径（不鉴权）：`/healthz`、`/livez`、`/readyz`、`/metrics`、`/v1/meta`、`/v1/auth/providers`、所有 `OPTIONS`。
 
 相关端点：
 
@@ -85,16 +86,18 @@
 ## 环境变量（鉴权）
 
 ```bash
-AUTH_MODE=bypass          # bypass | bearer | oidc
+APP_ENV=development       # bypass 仅在 development 允许
+AUTH_MODE=bypass          # bypass | bearer | oidc（必填）
 AUTH_DEV_SUBJECT=dev-user
 AUTH_DEV_EMAIL=dev@localhost
 AUTH_DEV_NAME=Dev Bypass
 AUTH_DEV_ROLES=admin,reader
 AUTH_DEV_TENANT=local
 AUTH_BEARER_TOKEN=        # bearer 模式必填
-AUTH_OIDC_ISSUER=         # oidc stub：claims.iss 须匹配（可空则不校验）
+AUTH_OIDC_ISSUER=         # oidc 必填；用于 discovery / iss 校验
 AUTH_OIDC_CLIENT_ID=
-AUTH_OIDC_AUDIENCE=       # claims.aud 须匹配（可空则不校验）
+AUTH_OIDC_AUDIENCE=       # oidc 必填
+AUTH_OIDC_JWKS_URL=       # 可空；空则从 issuer discovery 读取 jwks_uri
 ```
 
 ## 前端与多端
@@ -103,4 +106,4 @@ AUTH_OIDC_AUDIENCE=       # claims.aud 须匹配（可空则不校验）
 - `apps/mobile-ios` → `packages/swift-api-client`
 - `apps/mobile-android` → 应用内 OkHttp 客户端（同 JSON 形状）
 
-默认 bypass，无需填 Bearer。构建说明：[mobile.md](./mobile.md)。
+本地演示需 `APP_ENV=development AUTH_MODE=bypass`。构建说明：[mobile.md](./mobile.md)。

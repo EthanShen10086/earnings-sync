@@ -234,7 +234,7 @@ func TestWatchUsesLatestFilingOnce(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("fiscal_year,fiscal_quarter,line_item,value,unit\n2026,3,total_revenue,90,billion_usd\n"))
 	}))
-	defer srv.Close()
+	defer func() { srv.Close() }()
 	old := acquire.ArchiveRoot
 	acquire.ArchiveRoot = srv.URL
 	defer func() { acquire.ArchiveRoot = old }()

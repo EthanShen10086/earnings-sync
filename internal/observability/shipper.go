@@ -149,7 +149,7 @@ func (s *Shipper) Ship(ctx context.Context, ev LogEvent) error {
 		s.failed.Add(1)
 		return nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		s.failed.Add(1)
 	}

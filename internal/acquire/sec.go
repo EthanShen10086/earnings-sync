@@ -112,7 +112,7 @@ func fetchSubmissions(ctx context.Context, client *http.Client, baseURL, cik, us
 	if err != nil {
 		return nil, "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
 		return nil, "", err
@@ -142,7 +142,7 @@ func ExhibitURL(ctx context.Context, client *http.Client, cik, accession, userAg
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var body []byte
 	if res.StatusCode == http.StatusForbidden {
 		body, err = secGet(ctx, url, userAgent)
@@ -330,7 +330,7 @@ func exhibitLooksLikeEarnings(ctx context.Context, client *http.Client, url, use
 	if err != nil {
 		return false, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var raw []byte
 	if res.StatusCode == http.StatusForbidden && strings.Contains(url, "sec.gov") {
 		raw, err = secGet(ctx, url, userAgent)
