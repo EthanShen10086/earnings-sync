@@ -121,3 +121,5 @@ curl -H 'content-type: application/json' -d '{"job_id":"<id>","instruction":"画
 HTTP 默认在 `127.0.0.1:8090`（含 `GET /v1/facts?ticker=AAPL`）。pprof 在 `127.0.0.1:8091/debug/pprof/`。指标在 `/metrics`，存活 `/livez`，就绪 `/readyz`。要看 trace：`docker compose -f deploy/docker-compose.yml --profile observe up -d`，再把 `OTEL_EXPORTER_OTLP_ENDPOINT` 设为 `http://localhost:4318`。
 
 这次实际卡住的问题记在 [docs/questions-and-ux.md](docs/questions-and-ux.md)。
+
+网页端：上传财报、手动同步与查看数据，见 [docs/web-ui.md](docs/web-ui.md)。
