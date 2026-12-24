@@ -11,7 +11,7 @@
     <div class="topbar">
       <div>
         <h1 id="title">earnings-sync</h1>
-        <p class="sub" id="subtitle">只读事实表：排序 / 筛选 / CSV；鉴权默认 bypass，无密钥可演示（见 docs/stub-credentials.md）。</p>
+        <p class="sub" id="subtitle">上传财报文件或手动同步最新财报，查看、筛选并导出已整理的财务数据。</p>
       </div>
       <div class="toolbar">
         <div class="toggles" role="group" aria-label="theme">
@@ -25,40 +25,106 @@
       </div>
     </div>
 
-    <div class="controls">
-      <label><span id="lbl-ticker">Ticker</span><input id="ticker" value="AAPL" autocomplete="off" /></label>
-      <label><span id="lbl-api">API Base</span><input id="api" value="http://127.0.0.1:8090" autocomplete="off" /></label>
-      <label><span id="lbl-filter">筛选科目</span><input id="filter" value="" placeholder="revenue" autocomplete="off" /></label>
-      <label><span id="lbl-token">Bearer（可选）</span><input id="token" value="" placeholder="AUTH_BEARER_TOKEN" autocomplete="off" /></label>
-    </div>
+    <section class="statusbar" aria-live="polite">
+      <span class="badge" id="conn-badge" data-state="pending"></span>
+      <span class="badge" id="auth-badge" data-state="pending"></span>
+      <span class="badge" id="storage-badge" data-state="pending"></span>
+      <button type="button" class="linklike" id="refreshStatus"></button>
+    </section>
+    <p class="hint" id="conn-hint" hidden></p>
 
-    <div class="actions">
-      <button type="button" id="load">加载</button>
-      <button type="button" class="secondary" id="exportCsv">导出 CSV</button>
-      <button type="button" class="secondary" id="refreshAuth">刷新身份</button>
-      <button type="button" class="secondary" id="refreshPlatform">刷新平台</button>
-    </div>
+    <section class="card" aria-labelledby="upload-title">
+      <div class="card-head">
+        <h2 id="upload-title">上传财报文件</h2>
+        <p class="muted" id="upload-desc"></p>
+      </div>
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-describedby="drop-hint">
+        <input type="file" id="file" accept=".csv,.xlsx,.pdf,.txt,.htm,.html" hidden />
+        <p class="drop-main" id="drop-main"></p>
+        <p class="muted" id="drop-hint"></p>
+        <p class="file-picked" id="file-picked" hidden></p>
+      </div>
+      <div class="form-row">
+        <label><span id="lbl-upload-ticker">公司代码</span><input id="upload-ticker" value="AAPL" autocomplete="off" list="ticker-list" /></label>
+        <label class="check"><input type="checkbox" id="upload-dry" /><span id="lbl-upload-dry">仅预览，不写入表格</span></label>
+        <button type="button" id="upload-btn" disabled>上传并导入</button>
+      </div>
+      <div class="progress" id="upload-progress" hidden aria-hidden="true"><div class="progress-bar" id="upload-progress-bar"></div></div>
+      <div class="result" id="upload-result" role="status" hidden></div>
+    </section>
 
-    <p class="whoami" id="whoami"></p>
-    <aside class="platform" id="platform" aria-live="polite"></aside>
-    <div class="status" id="status"></div>
+    <section class="card" aria-labelledby="sync-title">
+      <div class="card-head">
+        <h2 id="sync-title">手动同步</h2>
+        <p class="muted" id="sync-desc"></p>
+      </div>
+      <div class="form-row">
+        <label><span id="lbl-sync-ticker">公司代码（留空 = 全部已配置公司）</span><input id="sync-ticker" value="" autocomplete="off" list="ticker-list" /></label>
+        <label class="check"><input type="checkbox" id="sync-dry" /><span id="lbl-sync-dry">仅检查，不写入表格</span></label>
+        <button type="button" id="sync-btn">立即同步</button>
+      </div>
+      <div class="result" id="sync-result" role="status" hidden></div>
+    </section>
 
-    <div class="table-shell">
-      <table>
-        <thead>
-          <tr>
-            <th id="th-period" scope="col">期间</th>
-            <th id="th-item" scope="col">科目</th>
-            <th id="th-value" scope="col">数值</th>
-            <th id="th-unit" scope="col">单位</th>
-            <th id="th-actions" scope="col">操作</th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-      <div class="empty" id="empty"></div>
-    </div>
+    <datalist id="ticker-list">
+      <option value="AAPL"></option>
+      <option value="AMZN"></option>
+      <option value="MSFT"></option>
+      <option value="GOOGL"></option>
+      <option value="TSLA"></option>
+      <option value="PDD"></option>
+      <option value="BRK"></option>
+    </datalist>
+
+    <section class="card" aria-labelledby="facts-title">
+      <div class="card-head">
+        <h2 id="facts-title">财务数据</h2>
+      </div>
+      <div class="controls">
+        <label><span id="lbl-ticker">公司代码</span><input id="ticker" value="AAPL" autocomplete="off" list="ticker-list" /></label>
+        <label><span id="lbl-filter">筛选科目</span><input id="filter" value="" placeholder="revenue" autocomplete="off" /></label>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="load">加载</button>
+        <button type="button" class="secondary" id="exportCsv">导出 CSV</button>
+      </div>
+
+      <div class="status" id="status"></div>
+
+      <div class="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th id="th-period" scope="col">期间</th>
+              <th id="th-item" scope="col">科目</th>
+              <th id="th-value" scope="col">数值</th>
+              <th id="th-unit" scope="col">单位</th>
+              <th id="th-actions" scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty" id="empty"></div>
+      </div>
+    </section>
+
+    <details class="card settings" id="settings">
+      <summary id="settings-title">连接设置</summary>
+      <div class="controls two">
+        <label><span id="lbl-api">服务地址</span><input id="api" value="http://127.0.0.1:8090" autocomplete="off" /></label>
+        <label><span id="lbl-token">访问令牌（开启鉴权时填写）</span><input id="token" type="password" value="" autocomplete="off" /></label>
+      </div>
+      <p class="muted small" id="settings-help"></p>
+    </details>
+
+    <details class="card settings" id="guide">
+      <summary id="guide-title">第一次使用？按这几步开始</summary>
+      <ol class="guide-list" id="guide-list"></ol>
+    </details>
   </main>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
